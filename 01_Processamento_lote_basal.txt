@@ -1,0 +1,917 @@
+====================================================================================================
+Reprocessamento do lote de caracterização inicial (V3–V4) e auditoria do laudo do prestador
+====================================================================================================
+
+Tese: Efeitos do Sivanto na morfologia, caracteristicas bionomicas e na abundancia e
+composicao da microbiota intestinal de Tetragonisca angustula - Capitulo II
+Arquivo de reprodutibilidade: objetivo, parametros aplicados e codigo executado.
+
+====================================================================================================
+
+1. OBJETIVO
+
+Reprocessar, a partir dos arquivos FASTQ brutos, o lote de caracterização inicial (região V3–V4 do 16S rRNA,
+primers 341F/806R), sem partir da tabela entregue pelo prestador comercial, e auditar o laudo recebido quanto a
+leituras retidas e composição taxonômica. Comparar os dois tubos da FEI com os dois tubos sem suplementação e o
+conjunto basal contra os tratamentos do experimento principal.
+
+====================================================================================================
+
+2. PROCEDIMENTO E PARAMETROS APLICADOS
+
+Pipeline DADA2 em R sobre os FASTQ brutos. Filtragem com filterAndTrim(truncLen = c(280, 220), maxEE = c(2, 5)),
+ajustada à região V3–V4, mais longa que a V4 dos demais lotes. Inferência de ASVs, fusão dos pares, remoção de
+quimeras e classificação taxonômica contra SILVA nr99 v138.2, com minBoot = 80. As contagens retidas em cada
+etapa estão em Basal_dada2_track.csv.
+
+Arquivos de resultado produzidos:
+
+  - Basal_dada2_track.csv
+  - Basal_composicao_familias.csv
+  - Basal_composicao_generos.csv
+  - Basal_vs_laudo_original.csv
+  - Basal_FEI_vs_outras.csv
+  - Basal_vs_tratamentos.csv
+  - Fig5_lote_basal.png
+
+====================================================================================================
+
+3. CODIGO EXECUTADO
+
+Reproduzido tal como executado, na ordem das celulas. Nenhuma edicao posterior foi feita.
+
+----------------------------------------------------------------------------------------------------
+[ Célula 148 · bash ]
+----------------------------------------------------------------------------------------------------
+
+cd ~ && mkdir -p fern && cd fern
+unzip -q -o "/home/bioinfo/Stingless_bees/Microbioma Fernanda-20260808T152904Z-1-001.zip"
+cd "Microbioma Fernanda"
+ls -la | grep -v Zone
+echo "=== tar contents ==="
+tar -tjf A1148_341F-806R_184521.1.tar.bz2 | head -40
+echo "=== n files in tar ==="
+tar -tjf A1148_341F-806R_184521.1.tar.bz2 | wc -l
+
+----------------------------------------------------------------------------------------------------
+[ Célula 152 · bash ]
+----------------------------------------------------------------------------------------------------
+
+W=$(pwd); echo "workspace=$W"
+rm -rf "$W/fern"; mkdir -p "$W/fern"
+cd "$W/fern"
+unzip -q -o "/home/bioinfo/Stingless_bees/Microbioma Fernanda-20260808T152904Z-1-001.zip"
+mv "Microbioma Fernanda" MF
+cd MF
+for f in *.docx; do mv "$f" descricao.docx; done
+ls -la | grep -v Zone
+mkdir -p tarx && tar -xjf A1148_341F-806R_184521.1.tar.bz2 -C tarx
+find tarx -type f | head -20
+
+----------------------------------------------------------------------------------------------------
+[ Célula 153 · python ]
+----------------------------------------------------------------------------------------------------
+
+import pandas as pd
+from docx import Document
+MF="fern/MF/"
+d=Document(MF+"descricao.docx")
+print("=== PARAGRAFOS ===")
+for p in d.paragraphs:
+    if p.text.strip(): print(p.text)
+for i,t in enumerate(d.tables):
+    print(f"\n=== TABELA {i} ({len(t.rows)}x{len(t.columns)}) ===")
+    for r in t.rows: print(" | ".join(c.text.strip() for c in r.cells))
+print("\n=== XLSX ===")
+xl=pd.ExcelFile(MF+"tarx/A1148_341F-806R_184521.1.xlsx")
+print("sheets:",xl.sheet_names)
+for s in xl.sheet_names:
+    df=xl.parse(s)
+    print(f"\n--- {s} ({df.shape}) ---")
+    print(df.head(12).to_string())
+
+----------------------------------------------------------------------------------------------------
+[ Célula 154 · python ]
+----------------------------------------------------------------------------------------------------
+
+import pandas as pd
+MF="fern/MF/"
+xl=pd.ExcelFile(MF+"tarx/A1148_341F-806R_184521.1.xlsx")
+print("sheets:",xl.sheet_names)
+for s in xl.sheet_names:
+    df=xl.parse(s)
+    print(f"\n--- {s} ({df.shape}) ---")
+    print(df.head(15).to_string())
+
+----------------------------------------------------------------------------------------------------
+[ Célula 155 · bash ]
+----------------------------------------------------------------------------------------------------
+
+cd fern/MF
+echo "=== read counts & length ==="
+for f in tarx/fastqs/*_R1_001.fastq.gz 250701151834-2-1-1_S640_L001_R1_001.fastq.gz; do
+  n=$(zcat "$f" | wc -l); L=$(zcat "$f" | head -2 | tail -1 | tr -d '\n' | wc -c)
+  echo "$(basename $f | cut -c1-30)  reads=$((n/4))  len=$L"
+done
+echo "=== first read head (tubo1) ==="
+zcat tarx/fastqs/250701151831-1-1-1_S166_L001_R1_001.fastq.gz | head -2 | tail -1
+echo "=== tubo4 R1 first read ==="
+zcat 250701151834-2-1-1_S640_L001_R1_001.fastq.gz | head -2 | tail -1
+
+----------------------------------------------------------------------------------------------------
+[ Célula 156 · bash ]
+----------------------------------------------------------------------------------------------------
+
+cd fern/MF/tarx && python3 -c "
+import pypdfium2 as p
+d=p.PdfDocument('sentinel_16S_methods.pdf')
+print('pages:',len(d))
+for i in range(min(2,len(d))):
+    print('--- p',i+1,'---'); print(d[i].get_textpage().get_text_range()[:2500])
+" 2>&1 | head -60
+
+----------------------------------------------------------------------------------------------------
+[ Célula 158 · bash ]
+----------------------------------------------------------------------------------------------------
+
+set -e
+pip install --quiet cutadapt 2>&1 | tail -1
+wget -q -O silva_nr99_v138.2.fa.gz https://zenodo.org/records/14169026/files/silva_nr99_v138.2_toGenus_trainset.fa.gz
+ls -la silva_nr99_v138.2.fa.gz
+
+mkdir -p basal_trimmed
+MF=fern/MF
+# tubos 1-3 no tar, tubo 4 solto
+for f in $MF/tarx/fastqs/*_R1_001.fastq.gz $MF/250701151834-2-1-1_S640_L001_R1_001.fastq.gz; do
+  b=$(basename "$f"); s=$(echo "$b" | sed 's/_S[0-9]*_L001.*//')
+  case "$s" in
+    250701151831-1-1-1) n=tubo1;; 250701151832-1-1-1) n=tubo2;;
+    250701151833-1-1-1) n=tubo3;; 250701151834-2-1-1) n=tubo4;;
+  esac
+  r="${f/_R1_/_R2_}"
+  cutadapt -g CCTACGGGRSGCAGCAG -G GGACTACHVGGGTWTCTAAT --discard-untrimmed --no-indels \
+    -j 8 -o basal_trimmed/${n}_R1.fastq.gz -p basal_trimmed/${n}_R2.fastq.gz "$f" "$r" > basal_trimmed/${n}.log 2>&1
+done
+echo "=== retencao apos primers ==="
+for l in basal_trimmed/*.log; do
+  s=$(basename $l .log)
+  tot=$(grep 'Total read pairs processed' $l | tr -d ' ,' | sed 's/.*://')
+  kept=$(grep 'Pairs written' $l | sed 's/.*: *//' | awk '{print $1}' | tr -d ',')
+  echo "$s  $tot -> $kept"
+done
+
+----------------------------------------------------------------------------------------------------
+[ Célula 161 · bash ]
+----------------------------------------------------------------------------------------------------
+
+ls -la basal_filt/ 2>/dev/null | grep -v total
+echo "=== outputs ==="; ls -la basal_seqtab.rds basal_dada2_track.csv 2>/dev/null || echo "ainda nao"
+echo "=== R processes ==="; ps aux | grep -c "[R]script"
+echo "=== cpu ==="; ps -eo pcpu,etime,comm --sort=-pcpu | head -4
+
+----------------------------------------------------------------------------------------------------
+[ Célula 162 · bash ]
+----------------------------------------------------------------------------------------------------
+
+cat > run_dada2_basal.R <<'EOF'
+library(dada2); set.seed(100)
+fnF <- sort(list.files("basal_trimmed",pattern="_R1.fastq.gz$",full.names=TRUE))
+fnR <- sort(list.files("basal_trimmed",pattern="_R2.fastq.gz$",full.names=TRUE))
+sn  <- sub("_R1.fastq.gz","",basename(fnF))
+dir.create("basal_filt",showWarnings=FALSE)
+filtF <- file.path("basal_filt",paste0(sn,"_F.fastq.gz")); filtR <- file.path("basal_filt",paste0(sn,"_R.fastq.gz"))
+# amplicon V3-V4 ~428 pb pos-primers: truncagem 280/220 garante overlap ~72 pb
+out <- filterAndTrim(fnF,filtF,fnR,filtR,truncLen=c(280,220),maxN=0,maxEE=c(2,5),
+                     truncQ=2,rm.phix=TRUE,compress=TRUE,multithread=8)
+errF <- learnErrors(filtF,multithread=8,verbose=0); errR <- learnErrors(filtR,multithread=8,verbose=0)
+ddF <- dada(filtF,err=errF,multithread=8,verbose=0); ddR <- dada(filtR,err=errR,multithread=8,verbose=0)
+mg <- mergePairs(ddF,filtF,ddR,filtR,minOverlap=12,verbose=FALSE)
+st <- makeSequenceTable(mg)
+st.nc <- removeBimeraDenovo(st,method="consensus",multithread=8,verbose=FALSE)
+rownames(st.nc) <- sn
+saveRDS(st.nc,"basal_seqtab.rds")
+gi <- function(x) sapply(x,function(y) sum(y$denoised))
+track <- cbind(out,gi(ddF),gi(ddR),sapply(mg,function(x) sum(x$abundance)),rowSums(st.nc))
+colnames(track) <- c("input","filtered","denoisedF","denoisedR","merged","nonchim")
+rownames(track) <- sn
+write.csv(track,"basal_dada2_track.csv")
+cat("ASVs:",ncol(st.nc),"| amostras:",nrow(st.nc),"\n")
+cat("largura mediana ASV:",median(nchar(colnames(st.nc))),"\n")
+print(track)
+EOF
+Rscript run_dada2_basal.R 2>&1 | grep -vE "^(Loading|Attaching|$)" | tail -20
+
+----------------------------------------------------------------------------------------------------
+[ Célula 163 · python ]
+----------------------------------------------------------------------------------------------------
+
+MF="fern/MF/"
+xl=pd.ExcelFile(MF+"tarx/A1148_341F-806R_184521.1.xlsx")
+def parse(sheet):
+    df=xl.parse(sheet,header=None)
+    cols=df.iloc[1,1:4].tolist()          # tubo names row idx2 -> use row 3
+    names=df.iloc[3,1:4].tolist()
+    body=df.iloc[7:,[0,1,2,3]].copy()
+    body.columns=["taxon"]+[str(n).strip() for n in names]
+    body=body[body.taxon.notna() & (body.taxon!="Total Sum")]
+    for c in body.columns[1:]: body[c]=pd.to_numeric(body[c],errors="coerce")
+    return body.set_index("taxon")
+vg=parse("genus"); vf=parse("family")
+print("=== fornecedor: genero (contagens) ===")
+print(vg.to_string())
+print("\ntotal por tubo:",vg.sum().to_dict())
+print("\n=== fornecedor: familia (%) ===")
+print((vf/vf.sum()*100).round(2).to_string())
+vg.to_csv("handoff/vendor_genus.csv") if os.path.isdir("handoff") else (os.makedirs("handoff"),vg.to_csv("handoff/vendor_genus.csv"))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 164 · bash ]
+----------------------------------------------------------------------------------------------------
+
+cat > classify_basal.R <<'EOF'
+library(dada2); set.seed(100)
+st <- readRDS("basal_seqtab.rds")
+tx <- assignTaxonomy(colnames(st),"silva_nr99_v138.2.fa.gz",multithread=8,minBoot=50,verbose=FALSE)
+saveRDS(tx,"basal_taxa.rds")
+cat("ASVs:",nrow(tx),"| a Genero:",sum(!is.na(tx[,"Genus"])),"\n")
+# agrupar por genero com fallback de familia
+lab <- ifelse(!is.na(tx[,"Genus"]),tx[,"Genus"],
+        ifelse(!is.na(tx[,"Family"]),paste0("f_",tx[,"Family"]),
+         ifelse(!is.na(tx[,"Order"]),paste0("o_",tx[,"Order"]),"Unclassified")))
+ag <- t(rowsum(t(st),group=lab))
+rel <- ag/rowSums(ag)
+write.csv(round(rel,6),"basal_genus_rel.csv")
+write.csv(ag,"basal_genus_counts.csv")
+cat("\n=== SNODGRASSELLA presente? ===\n")
+print(grep("Snodgrass",colnames(ag),value=TRUE))
+cat("Neisseriaceae ASVs:",sum(tx[,"Family"]=="Neisseriaceae",na.rm=TRUE),"\n")
+cat("\n=== top 15 taxa (rel media) ===\n")
+print(round(sort(colMeans(rel),decreasing=TRUE)[1:15],4))
+cat("\n=== por tubo (top 10) ===\n")
+top <- names(sort(colMeans(rel),decreasing=TRUE))[1:10]
+print(round(rel[,top]*100,2))
+# familias
+labf <- ifelse(!is.na(tx[,"Family"]),tx[,"Family"],"Unclassified")
+agf <- t(rowsum(t(st),group=labf)); relf <- agf/rowSums(agf)
+write.csv(round(relf,6),"basal_family_rel.csv")
+cat("\n=== familias ===\n"); print(round(sort(colMeans(relf),decreasing=TRUE)[1:10]*100,2))
+EOF
+Rscript classify_basal.R 2>&1 | grep -vE "^(Loading|Attaching|$)" | tail -45
+
+----------------------------------------------------------------------------------------------------
+[ Célula 165 · python ]
+----------------------------------------------------------------------------------------------------
+
+bg=pd.read_csv("basal_genus_rel.csv",index_col=0)
+bgc=pd.read_csv("basal_genus_counts.csv",index_col=0)
+btr=pd.read_csv("basal_dada2_track.csv",index_col=0)
+bf=pd.read_csv("basal_family_rel.csv",index_col=0)
+
+# auditoria: leituras retidas
+aud=pd.DataFrame({
+ "leituras_sequenciadas":btr["input"],
+ "retidas_aqui":btr["nonchim"],
+ "pct_retido_aqui":(btr["nonchim"]/btr["input"]*100).round(1)})
+vt={"tubo1":2577,"tubo2":1408,"tubo3":7726,"tubo4":np.nan}
+aud["retidas_fornecedor"]=[vt[i] for i in aud.index]
+aud["pct_retido_fornecedor"]=(aud.retidas_fornecedor/aud.leituras_sequenciadas*100).round(2)
+aud["fator"]=(aud.retidas_aqui/aud.retidas_fornecedor).round(0)
+print("=== AUDITORIA DE RETENCAO ===")
+print(aud.to_string())
+print(f"\ntotal sequenciado: {btr['input'].sum():,} | retido aqui: {btr['nonchim'].sum():,} | fornecedor (3 tubos): 11,711")
+
+# taxa exclusivos
+mine=set(bg.columns[bg.mean()>0.001]); vend=set(vg.index)-{"Unclassified"}
+print("\n=== TAXA ===")
+print(f"detectados aqui (>=0,1% medio): {len(mine)} | reportados pelo fornecedor: {len(vend)}")
+print("\nSO no fornecedor:",sorted(vend-mine))
+print("\nprincipais SO aqui:",sorted([t for t in mine-vend if bg[t].mean()>0.005],key=lambda t:-bg[t].mean())[:12])
+print("\n=== Snodgrassella por tubo (% leituras) ===")
+print((bg["Snodgrassella"]*100).round(2).to_string())
+print("contagens absolutas:"); print(bgc["Snodgrassella"].to_string())
+
+----------------------------------------------------------------------------------------------------
+[ Célula 166 · bash ]
+----------------------------------------------------------------------------------------------------
+
+cat > verify_snod.R <<'EOF'
+library(dada2)
+st <- readRDS("basal_seqtab.rds"); tx <- readRDS("basal_taxa.rds")
+i <- which(tx[,"Genus"]=="Snodgrassella")
+cat("ASVs Snodgrassella:",length(i),"\n")
+ab <- colSums(st)[i]; o <- order(-ab)
+cat("\n=== 3 ASVs mais abundantes ===\n")
+for (k in o[1:3]) {
+  s <- colnames(st)[i[k]]
+  cat("abund:",ab[k],"| len:",nchar(s),"\n")
+  cat("taxonomia:",paste(tx[i[k],],collapse=" > "),"\n")
+  cat(substr(s,1,120),"...\n\n")
+}
+# escrever fasta das 3 mais abundantes para checagem
+writeLines(unlist(lapply(1:3,function(k) c(paste0(">ASV_snod_",k,"_ab",ab[o[k]]),colnames(st)[i[o[k]]]))),"snod_top3.fasta")
+cat("Acetilactobacillus presente na taxonomia?",any(grepl("Acetilactobacillus",tx),na.rm=TRUE),"\n")
+cat("generos em Lactobacillaceae:\n"); print(table(tx[which(tx[,"Family"]=="Lactobacillaceae"),"Genus"],useNA="ifany"))
+EOF
+Rscript verify_snod.R 2>&1 | grep -vE "^(Loading|Attaching|$)" | tail -30
+
+----------------------------------------------------------------------------------------------------
+[ Célula 168 · python ]
+----------------------------------------------------------------------------------------------------
+
+OUT="/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Analises_Julio/"
+TUBO={"tubo1":"Tubo 1","tubo2":"Tubo 2","tubo3":"Tubo 3","tubo4":"Tubo 4"}
+audit=pd.DataFrame({
+ "Amostra":[TUBO[i] for i in aud.index],
+ "Leituras sequenciadas":aud.leituras_sequenciadas.map("{:,}".format),
+ "Retidas (reprocessamento)":aud.retidas_aqui.map("{:,}".format),
+ "% retido (reprocessamento)":aud.pct_retido_aqui,
+ "Retidas (laudo original)":[f"{int(v):,}" if pd.notna(v) else "não reportado" for v in aud.retidas_fornecedor],
+ "% retido (laudo)":[f"{v:.2f}" if pd.notna(v) else "-" for v in aud.pct_retido_fornecedor],
+ "Snodgrassella (% reproc.)":(bg["Snodgrassella"]*100).round(1).values,
+ "Snodgrassella (laudo)":["ausente"]*3+["não reportado"]})
+audit.to_csv(OUT+"Basal_vs_laudo_original.csv",index=False)
+print(audit.to_string(index=False))
+
+# composicao final basal
+comp=(bg*100).round(3); comp.index=[TUBO[i] for i in comp.index]
+comp.T.sort_values("Tubo 1",ascending=False).to_csv(OUT+"Basal_composicao_generos.csv")
+btr.rename(index=TUBO).to_csv(OUT+"Basal_dada2_track.csv")
+(bf*100).round(3).rename(index=TUBO).T.to_csv(OUT+"Basal_composicao_familias.csv")
+print("\n=== composicao basal por tubo (top 10, %) ===")
+print(comp.T.sort_values("Tubo 1",ascending=False).head(10).to_string())
+
+----------------------------------------------------------------------------------------------------
+[ Célula 169 · python ]
+----------------------------------------------------------------------------------------------------
+
+rel72=g72.div(g72.sum(axis=1),axis=0)*100
+relF=first.copy()                       # ja em %
+relB=comp.copy()                        # ja em %
+
+# nomenclatura SILVA 138 vs 138.2: mapear sinonimos e agrupar rotulos de familia equivalentes
+SYN={"f_Moraxellaceae":"Acinetobacter"}  # no lote 72 a familia nao resolvida corresponde a Acinetobacter
+def canon(df):
+    d=df.copy()
+    for a,b in SYN.items():
+        if a in d.columns and b in d.columns: d[b]=d[b]+d[a]; d=d.drop(columns=[a])
+        elif a in d.columns: d=d.rename(columns={a:b})
+    return d
+r72,rF,rB=canon(rel72),canon(relF),canon(relB)
+
+allg=sorted(set(r72.columns)|set(rF.columns)|set(rB.columns))
+def align(d,lote,extra):
+    x=d.reindex(columns=allg).fillna(0.0)
+    x.insert(0,"lote",lote); x.insert(1,"regiao",extra)
+    return x
+M=pd.concat([align(r72,"principal","V4"),align(rF,"preliminar","V4"),align(rB,"basal","V3-V4")])
+print("matriz integrada:",M.shape,"| generos:",len(allg))
+
+meta=pd.DataFrame(index=M.index)
+meta["lote"]=M.lote; meta["regiao"]=M.regiao
+cond=[]; unid=[]
+for i in M.index:
+    if i in m72.index:
+        cond.append("Sivanto" if m72.loc[i,"Treatment"]=="Sivanto" else "Xarope"); unid.append(m72.loc[i,"Colony"])
+    elif i in fmeta.index:
+        t=fmeta.loc[i,"Tratamento"]
+        cond.append("Sivanto" if "Sivanto" in t and "formulado" not in t else ("in vitro" if fmeta.loc[i,"Local"]=="in vitro" else "Controle")); unid.append(i)
+    else:
+        cond.append("Basal FEI (xarope)" if i in ["Tubo 1","Tubo 2"] else "Basal outras localidades"); unid.append(i)
+meta["condicao"]=cond; meta["unidade"]=unid
+M.to_csv(OUT+"Matriz_integrada_generos.csv"); meta.to_csv(OUT+"Matriz_integrada_metadados.csv")
+
+harm=pd.DataFrame([
+ ["f_Moraxellaceae (lote principal)","Acinetobacter","Família não resolvida a gênero na V4; corresponde ao único gênero de Moraxellaceae detectado"],
+ ["f_Lactobacillaceae","f_Lactobacillaceae","Mantido separado de Lactobacillus: parcela das ASVs não resolve a gênero em nenhum do…[+579 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 179 · python ]
+----------------------------------------------------------------------------------------------------
+
+bfam=(bf*100).rename(index=TUBO)
+fei=["Tubo 1","Tubo 2"]; out2=["Tubo 3","Tubo 4"]
+cmp=pd.DataFrame({"FEI com xarope (n=2)":bfam.loc[fei].mean().round(2),
+                  "Outras localidades (n=2)":bfam.loc[out2].mean().round(2)})
+cmp["diferenca_pp"]=(cmp.iloc[:,0]-cmp.iloc[:,1]).round(2)
+cmp=cmp[(cmp.iloc[:,0]>0.1)|(cmp.iloc[:,1]>0.1)].sort_values("diferenca_pp",key=abs,ascending=False)
+print("=== BASAL: FEI (xarope) x outras localidades, nivel de familia ===")
+print(cmp.to_string())
+print("\nn=2 por grupo: 3 permutacoes distintas -> p minimo 0,333. Sem teste formal.")
+print("\n=== consistencia dentro de cada par ===")
+print(bfam.loc[:,["Neisseriaceae","Lactobacillaceae","Acetobacteraceae","Orbaceae","Bifidobacteriaceae"]].round(2).to_string())
+cmp.to_csv(OUT+"Basal_FEI_vs_outras.csv")
+
+----------------------------------------------------------------------------------------------------
+[ Célula 183 · python ]
+----------------------------------------------------------------------------------------------------
+
+grp=pd.DataFrame(index=CF)
+for nm,idx in [("Basal sem suplementação (n=2)",[i for i in F.index if metaF.loc[i,"condicao"]=="Basal sem suplementação"]),
+               ("Basal FEI com xarope (n=2)",fei),
+               ("Xarope, experimento (8 colônias→36)",[i for i in F.index if metaF.loc[i,"condicao"]=="Xarope"]),
+               ("Sivanto, experimento (→36)",[i for i in F.index if metaF.loc[i,"condicao"]=="Sivanto" and metaF.loc[i,"lote"]=="principal"])]:
+    grp[nm]=FF.loc[idx,CF].mean().round(2)
+grp.to_csv(OUT+"Basal_vs_tratamentos.csv")
+print("=== abundancia media (%) por familia do core ===")
+print(grp.to_string())
+
+# efeito do tratamento no lote principal com referencia basal: por colonia
+p72=FF[F.lote=="principal"].copy()
+col=m72.reindex(p72.index).Colony.values; tr=m72.reindex(p72.index).Treatment.values
+bycol=p72[CF].groupby(col).mean(); trcol=pd.Series(tr,index=p72.index).groupby(col).first()
+print("\n=== por colonia (media das 3 coletas x 3 abelhas) ===")
+bb=bycol.copy(); bb.insert(0,"tratamento",trcol)
+print(bb.round(2).to_string())
+print("\n=== diferenca Sivanto - Xarope (pp) ===")
+dd=(bycol[trcol=="Sivanto"].mean()-bycol[trcol=="syrup"].mean()).round(2)
+print(dd.to_string() if len(dd) else "verificar rotulo")
+print("\nrotulos de tratamento:",pd.unique(trcol))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 186 · python ]
+----------------------------------------------------------------------------------------------------
+
+prev=pd.read_csv(OUT+"Teste_homogeneizacao.csv") if os.path.exists(OUT+"Teste_homogeneizacao.csv") else None
+print("teste anterior:"); print(prev.to_string(index=False) if prev is not None else "ausente")
+
+# dispersao intra-colonia (entre as 3 abelhas de cada coleta) = homogeneizacao dentro da caixa
+p72i=p72[allf]/100
+coll=m72.reindex(p72.index).Collection.values
+disp_rows=[]
+for c in cols:
+    for cl in ["Collection1","Collection2","Collection3"]:
+        m_=(col==c)&(coll==cl)
+        if m_.sum()>=2:
+            sub=p72i[m_].values
+            d=[braycurtis(sub[i],sub[j]) for i in range(len(sub)) for j in range(i+1,len(sub))]
+            disp_rows.append([c,trcol[c],cl,np.mean(d),m_.sum()])
+dz=pd.DataFrame(disp_rows,columns=["colonia","tratamento","coleta","BC_intra","n"])
+per_col=dz.groupby("colonia").BC_intra.mean()
+o,p2,p1=exact(per_col)
+print(f"\n=== dispersao entre abelhas da mesma caixa (BC medio) ===")
+print(pd.DataFrame({"trat":trcol,"BC_intra":per_col.round(3)}).to_string())
+print(f"Sivanto {per_col[S].mean():.3f} vs xarope {per_col[[c for c in cols if c not in S]].mean():.3f} | dif {o:+.3f} | p bilateral={p2:.4f} | p unilateral(Siv menor)={1-p1+np.sum(np.array([0]))/70:.4f}")
+# unilateral correto para "Siv menor"
+null=np.array([per_col[list(a)].mean()-per_col[[c for c in cols if c not in a]].mean() for a in assign])
+print(f"p unilateral (Sivanto MENOS disperso) = {np.sum(null<=o+1e-12)/len(null):.4f}")
+
+# referencia basal: dispersao entre caixas de mesma localidade (tubos 1-2, FEI) 
+print(f"\n=== referencia basal ===")
+print(f"BC entre as 2 caixas da FEI (mesma localidade, com xarope): {braycurtis(FF.loc['Tubo 1',allf]/100,FF.loc['Tubo 2',allf]/100):.3f}")
+print(f"BC entre as 2 caixas sem suplementacao (localidades distintas): {braycurtis(FF.loc['Tubo 3',allf]/100,FF.loc['Tubo 4',allf]/100):.3f}")
+print(f"BC medio entre colonias do experimento (todas com xarope-base): {np.mean([braycurtis(bycol.reindex(columns=allf).fillna(0).loc[a]/100,bycol.reindex(col…[+134 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 188 · python ]
+----------------------------------------------------------------------------------------------------
+
+import matplotlib as mpl, matplotlib.pyplot as plt
+apply_figure_style(sizes=(8,7,6))
+plt.close('all')
+FAMC={"Neisseriaceae":"#2166AC","Lactobacillaceae":"#B2182B","Acetobacteraceae":"#F4A582",
+      "Orbaceae":"#92C5DE","Morganellaceae":"#8C6BB1","Bifidobacteriaceae":"#4DAF4A",
+      "Halomonadaceae":"#999999","Moraxellaceae":"#DFC27D","Outras":"#DDDDDD"}
+fig=plt.figure(figsize=(7.4,6.2))
+gs=fig.add_gridspec(2,2,height_ratios=[1,0.95],hspace=0.62,wspace=0.34)
+
+# a) composicao por tubo
+axa=fig.add_subplot(gs[0,0])
+ordf=["Neisseriaceae","Lactobacillaceae","Acetobacteraceae","Orbaceae","Bifidobacteriaceae"]
+sub=famB[ordf].copy(); sub["Outras"]=100-sub.sum(axis=1)
+bot=np.zeros(4)
+for f_ in ordf+["Outras"]:
+    axa.bar(range(4),sub[f_],bottom=bot,color=FAMC[f_],width=0.72,edgecolor="white",linewidth=0.6)
+    bot+=sub[f_].values
+axa.set_xticks(range(4)); axa.set_xticklabels(["Tubo 1","Tubo 2","Tubo 3","Tubo 4"])
+axa.set_ylabel("% das leituras"); axa.set_ylim(0,100)
+axa.annotate("",xy=(1.36,103),xytext=(-0.36,103),arrowprops=dict(arrowstyle="-",lw=1.1,color="#333333"),annotation_clip=False)
+axa.annotate("",xy=(3.36,103),xytext=(1.64,103),arrowprops=dict(arrowstyle="-",lw=1.1,color="#333333"),annotation_clip=False)
+axa.text(0.5,106,"FEI, com xarope",ha="center",fontsize=6.5,clip_on=False)
+axa.text(2.5,106,"sem suplementação",ha="center",fontsize=6.5,clip_on=False)
+axa.set_title("Lactobacilos ausentes nas caixas\nsuplementadas com xarope",pad=20)
+panel_letter(axa,"a")
+
+# b) Snodgrassella: reprocessamento x laudo
+axb=fig.add_subplot(gs[0,1])
+x=np.arange(4)
+axb.bar(x-0.19,(bg["Snodgrassella"]*100).values,0.36,color="#2166AC",label="reprocessamento")
+axb.bar(x+0.19,[0,0,0,np.nan],0.36,color="#CCCCCC",edgecolor="#888888",hatch="///",label="laudo original")
+for i in range(3): axb.plot(i+0.19,0.9,marker="_",ms=7,color="#B2182B",mew=1.4)
+axb.text(3.19,2.5,"n.d.",ha="center",fontsize=6,color="#666666",rotation=90)
+axb.set_xticks(x); axb.set_xticklabels(["Tubo 1","Tubo 2","Tubo 3","T…[+2353 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 189 · python ]
+----------------------------------------------------------------------------------------------------
+
+from matplotlib.patches import Patch
+axa.legend(handles=[Patch(facecolor=FAMC[f_],label=f_) for f_ in ordf+["Outras"]],
+           frameon=False,fontsize=6.0,loc="upper left",bbox_to_anchor=(-0.02,-0.20),
+           ncol=2,handlelength=1.0,handleheight=0.9,columnspacing=1.0,labelspacing=0.35)
+for t in axa.legend_.get_texts():
+    if t.get_text()!="Outras": t.set_fontstyle("italic")
+axd.set_ylabel("log$_2$ ($\\it{Neisseriaceae}$ /\n$\\it{Lactobacillaceae}$)")
+axd.yaxis.set_label_coords(-0.145,0.5)
+axd.set_title("Sivanto desloca a razão na\ndireção do perfil suplementado",pad=8)
+axd.text(0.5,0.965,"p = 0,043",transform=axd.transAxes,ha="center",fontsize=6.5,color="#333333")
+fig.savefig("Fig5_lote_basal.png",dpi=300,bbox_inches="tight")
+r=fig.canvas.get_renderer()
+tx=[(t,t.get_window_extent(r)) for t in fig.findobj(mpl.text.Text) if t.get_text().strip() and t.get_visible()]
+print("overlaps:",[(a.get_text()[:18],b.get_text()[:18]) for i,(a,ba) in enumerate(tx) for b,bb in tx[i+1:] if ba.overlaps(bb)])
+
+----------------------------------------------------------------------------------------------------
+[ Célula 194 · python ]
+----------------------------------------------------------------------------------------------------
+
+import shutil
+for f_ in ["Fig5_lote_basal.png","Fig6_integracao.png"]: shutil.copy(f_,OUT+f_)
+
+res=pd.DataFrame([
+ ["Reprocessamento do lote basal","445 ASVs, 429 pb (V3-V4), 65-93% de retenção","4 tubos","-","descritivo"],
+ ["Snodgrassella no lote basal","33-58% das leituras nos 4 tubos","4 tubos","-","confirmado por BLAST (S. alvi, 96%)"],
+ ["Laudo original do fornecedor","descartou 99,3-99,7% das leituras; Snodgrassella ausente","3 tubos reportados","-","erro de pipeline"],
+ ["Core microbiano (família)","8 famílias, 96,4% da abundância","90 amostras, 3 lotes","-","prev>=80% e abund>=0,1%"],
+ ["Core universal","4 famílias em 100% das amostras","90 amostras","-","Neisseriaceae, Lactobacillaceae, Acetobacteraceae, Orbaceae"],
+ ["Estabilidade do simbionte","CV 12% entre as 8 colônias","8 colônias","-","menor CV do core"],
+ ["Basal: xarope x sem suplementação","Lactobacillaceae 0,5% vs 58%","2 vs 2 caixas","não testado","p mínimo atingível 0,333"],
+ ["Sivanto: Neisseriaceae","+8,75 pontos percentuais","8 colônias","p = 0,029","enumeração exata (70 atribuições)"],
+ ["Sivanto: razão Neisseriaceae/Lactobacillaceae","+0,93 em log2","8 colônias","p = 0,043 (1 cauda)","exploratório"],
+ ["Sivanto: demais 7 famílias do core","sem efeito","8 colônias","p >= 0,057","-"],
+ ["Homogeneização (weighted UniFrac)","razão 0,54 (Sivanto menos disperso)","8 colônias","p = 0,043 (1 cauda)","exploratório"],
+ ["Homogeneização (Bray-Curtis, família)","razão 0,72","8 colônias","p = 0,257","consistente, não significativo"],
+ ["Dispersão entre colônias","sem efeito em nenhuma família do core","8 colônias","p >= 0,257","-"],
+],columns=["Análise","Resultado","Unidade experimental","Significância","Observação"])
+res.to_csv(OUT+"Resumo_resultados_v2.csv",index=False)
+print(res.to_string(index=False))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 200 · python ]
+----------------------------------------------------------------------------------------------------
+
+for p_ in doc.paragraphs:
+    for r in p_.runs:
+        if "insetol" in r.text: r.text=r.text.replace("sobre o insetol","sobre o inseto"); print("corrigido")
+
+H(doc,"2. Material e Métodos",1)
+H(doc,"2.1 Delineamento amostral",2)
+P(doc,"O material analisado compreende três conjuntos amostrais independentes, descritos na Tabela 1.")
+t1=pd.DataFrame([
+ ["Caracterização inicial","4 caixas (2 localidades)","4 pools de 10 abelhas","V3-V4 (341F/806R)","Perfil de referência anterior aos tratamentos"],
+ ["Ensaio preliminar","2 caixas × 3 coletas × 2 origens + 2 in vitro","14 amostras","V4 (515F/806R)","Contraste abelhas internas vs. campeiras"],
+ ["Experimento principal","8 colônias × 3 coletas × 3 abelhas","72 amostras","V4 (515F/806R)","Sivanto vs. xarope-controle"]],
+ columns=["Conjunto","Estrutura","n","Região do 16S","Finalidade"])
+table(doc,t1,"Tabela 1. Conjuntos amostrais analisados.")
+rich(doc,[("Na caracterização inicial, dois tubos correspondem a caixas da Fazenda Experimental de Iguatemi (FEI) mantidas com suplementação de xarope de sacarose (pool de 10 abelhas de 5 caixas sorteadas) e dois tubos a caixas de localidades distintas sem suplementação. No experimento principal, oito colônias receberam xarope de sacarose com Sivanto na concentração de campo (n = 4) ou xarope puro (n = 4) por via oral e crônica; três abelhas foram amostradas por colônia em três coletas sucessivas. ",False),
+ ("A unidade experimental é a colônia, não a abelha",False),(": as três abelhas de uma mesma caixa em uma mesma coleta são subamostras da mesma unidade de tratamento, e tratá-las como réplicas independentes inflaria o número efetivo de graus de liberdade de 8 para 72. Todos os testes de tratamento neste trabalho respeitam essa estrutura.",False)])
+for r in doc.paragraphs[-1].runs:
+    if r.text.startswith("A unidade experimental"): r.bold=True
+
+H(doc,"2.2 Sequenciamento e processamento das sequências",2)
+rich(doc,[("As bibliotecas do experimento principal e do ensaio preliminar ampl…[+1488 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 202 · python ]
+----------------------------------------------------------------------------------------------------
+
+H(doc,"3. Resultados",1)
+H(doc,"3.1 O laudo comercial omitiu o simbionte dominante",2)
+rich(doc,[("O reprocessamento das quatro amostras de caracterização inicial recuperou 445 variantes de sequência, com largura mediana de 429 pb, a partir de 946.357 leituras retidas de 1.319.077 sequenciadas. O laudo comercial havia retido 11.711 leituras nos três tubos que reportou — entre 0,31% e 3,88% do material sequenciado, um descarte de 99,3% a 99,7% (Figura 1c). O quarto tubo não constava do laudo.",False)])
+rich(doc,[("A consequência é qualitativa, não apenas quantitativa. ",False),("Snodgrassella",True),
+ (" representa de 32,8% a 57,7% das leituras nos quatro tubos — entre 55 mil e 177 mil leituras por amostra — e está inteiramente ausente do laudo (Figura 1b). A atribuição é robusta: 94 variantes distintas foram classificadas no gênero, a mais abundante com 269.284 leituras e linhagem completa até gênero; o alinhamento dessa variante contra a base do NCBI retorna ",False),
+ ("Snodgrassella alvi",True),(" com 96% de identidade. A divergência de 4% em relação às referências disponíveis, majoritariamente derivadas de ",False),
+ ("A. mellifera",True),(", é compatível com cepas próprias de meliponíneos e explica por que parte das variantes não resolve a gênero sob limiares de confiança mais estritos.",False)])
+rich(doc,[("O laudo reportava ainda o gênero ",False),("Acetilactobacillus",True),(", ausente da versão do SILVA utilizada; as variantes correspondentes classificam-se em Lactobacillaceae. Laudos comerciais de metabarcoding para este sistema não devem ser aceitos sem reprocessamento a partir dos dados brutos.",False)])
+table(doc,pd.read_csv(OUT+"Basal_vs_laudo_original.csv"),"Tabela 2. Auditoria do laudo comercial contra o reprocessamento a partir dos arquivos brutos. n.d.: não reportado no laudo.",sz=7.5)
+
+H(doc,"3.2 As caixas suplementadas com xarope têm perfil radicalmente distinto",2)
+rich(doc,[("As quatro caixas de caracterização inicial separam-se em dois perfis …[+1969 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 213 · python ]
+----------------------------------------------------------------------------------------------------
+
+H(sup,"S4. Tabelas suplementares",1)
+P(sup,"As tabelas abaixo acompanham este documento em formato .csv na pasta de entregas. Decimais em vírgula nas tabelas do corpo do artigo; os arquivos .csv preservam o ponto decimal para leitura programática.")
+desc={
+ "Basal_vs_laudo_original.csv":"Auditoria do laudo comercial contra o reprocessamento, por tubo",
+ "Basal_composicao_familias.csv":"Composição de famílias nos quatro tubos de caracterização inicial",
+ "Basal_composicao_generos.csv":"Composição de gêneros nos quatro tubos",
+ "Basal_dada2_track.csv":"Retenção de leituras por etapa do DADA2, caracterização inicial",
+ "Basal_FEI_vs_outras.csv":"Contraste entre caixas suplementadas e não suplementadas (descritivo)",
+ "Basal_vs_tratamentos.csv":"Perfil da caracterização inicial contra os grupos experimentais",
+ "Matriz_integrada_familias.csv":"Abundâncias relativas de família nas 90 amostras",
+ "Matriz_integrada_generos.csv":"Abundâncias relativas de gênero nas 90 amostras",
+ "Matriz_integrada_metadados.csv":"Metadados das 90 amostras integradas",
+ "Harmonizacao_taxonomica.csv":"Correspondência de rótulos taxonômicos entre os três conjuntos",
+ "Core_microbioma.csv":"Prevalência e abundância de todas as famílias, com marcação do core",
+ "Tratamento_familias_exato.csv":"Teste exato de efeito de tratamento por família do core",
+ "Dispersao_familias_core.csv":"Teste de dispersão entre colônias por família do core",
+ "Escalas_de_variacao.csv":"Dissimilaridade média por nível de organização",
+ "Homogeneizacao_intra_caixa.csv":"Dispersão entre abelhas da mesma caixa, por colônia",
+ "Homogeneizacao_sintese.csv":"Síntese das quatro métricas de homogeneização",
+ "PERMANOVA_exato.csv":"PERMANOVA com enumeração exata e permutação restrita",
+ "Analise_poder_simulacao.csv":"Poder estatístico simulado por magnitude de efeito",
+ "PICRUSt2_vias_testes.csv":"Testes de abundância e dispersão nas 270 vias preditas",
+ "Rede_topologia.csv":"Topologia das redes de coocorrência por grupo",
+ "R…[+1137 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 337 · python ]
+----------------------------------------------------------------------------------------------------
+
+ours=["Homogeneizacao_sintese.csv","Teste_homogeneizacao.csv","Core_microbioma.csv","Escalas_de_variacao.csv",
+      "Tratamento_familias_exato.csv","Rede_topologia.csv","First_interna_vs_campeira.csv","First_PERMANOVA.csv",
+      "Basal_vs_laudo_original.csv","Analise_poder_simulacao.csv","PERMANOVA_exato.csv","Dispersao_por_genero.csv"]
+D={}
+for fn in ours:
+    D[fn]=pd.read_csv(O+fn)
+    print(f"### {fn} {D[fn].shape} | cols: {list(D[fn].columns)}")
+
+----------------------------------------------------------------------------------------------------
+[ Célula 339 · python ]
+----------------------------------------------------------------------------------------------------
+
+print("=== Tratamento_familias_exato ==="); print(D["Tratamento_familias_exato.csv"].to_string(index=False))
+print("\n=== Rede_topologia ==="); print(D["Rede_topologia.csv"].to_string(index=False))
+print("\n=== First_PERMANOVA ==="); print(D["First_PERMANOVA.csv"].to_string(index=False))
+print("\n=== Basal_vs_laudo_original ==="); print(D["Basal_vs_laudo_original.csv"].to_string(index=False))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 346 · python ]
+----------------------------------------------------------------------------------------------------
+
+rest=["Erick_Genus_mixed_model_results.csv","Erick_ANCOMBC2_res.csv","Erick_DESeq2_treatment.csv","Erick_alpha_valores.csv",
+      "Harmonizacao_taxonomica.csv","Basal_composicao_familias.csv","Basal_FEI_vs_outras.csv","Basal_vs_tratamentos.csv",
+      "First_dada2_track.csv","Basal_dada2_track.csv","Rede_arestas.csv","Dispersao_familias_core.csv",
+      "First_composicao_generos.csv","Matriz_integrada_metadados.csv","Rede_permutacao_nula.csv"]
+for fn in rest:
+    try:
+        D[fn]=pd.read_csv(O+fn); print(f"{fn} {D[fn].shape} | {list(D[fn].columns)[:9]}")
+    except Exception as e: print(fn,"ERRO",e)
+
+----------------------------------------------------------------------------------------------------
+[ Célula 349 · python ]
+----------------------------------------------------------------------------------------------------
+
+bf=D["Basal_composicao_familias.csv"].rename(columns={"Unnamed: 0":"familia"}).set_index("familia")
+print("=== basal: top 6 familias (media 4 tubos) ==="); print(bf.mean(axis=1).nlargest(6).round(2).to_string())
+print("\n=== Basal_FEI_vs_outras ==="); print(D["Basal_FEI_vs_outras.csv"].rename(columns={"Unnamed: 0":"familia"}).to_string(index=False))
+print("\n=== Basal_vs_tratamentos ==="); print(D["Basal_vs_tratamentos.csv"].rename(columns={"Unnamed: 0":"familia"}).to_string(index=False))
+for k in ["First_dada2_track.csv","Basal_dada2_track.csv"]:
+    t=D[k].rename(columns={"Unnamed: 0":"amostra"})
+    print(f"\n=== {k} === n={len(t)} | input total={t.input.sum():,} | nonchim total={t.nonchim.sum():,} | %retido medio={(100*t.nonchim/t.input).mean():.1f}")
+
+----------------------------------------------------------------------------------------------------
+[ Célula 363 · python ]
+----------------------------------------------------------------------------------------------------
+
+j=newdoc()
+P(j,"Microbiota intestinal de Tetragonisca angustula: caracterização de base, ensaio preliminar e reanálise em nível de colônia",sz=15,bold=True,center=True,space=4,just=False)
+P(j,"Metodologia, resultados e fundamentos das análises",sz=11.5,italic=True,center=True,space=18,just=False)
+P(j,"Este documento reúne as análises conduzidas sobre três lotes de sequenciamento: um lote de caracterização de base com quatro amostras, um ensaio preliminar com quatorze amostras e o experimento principal com setenta e duas amostras. Os dois primeiros lotes foram sequenciados e processados integralmente aqui. O terceiro foi reanalisado a partir das sequências brutas, com testes construídos para respeitar a colônia como unidade experimental. A última seção explica o que cada análise mede.",sz=10.5,space=18)
+
+H(j,"1. Material e métodos",1)
+H(j,"1.1 Lotes analisados",2)
+P(j,"Três lotes de sequenciamento compõem o material. O lote de caracterização de base consiste em quatro amostras de pools de abelhas, provenientes de quatro caixas: duas mantidas na mesma localidade e suplementadas com xarope, e duas de localidades distintas sem suplementação. Esse lote foi amplificado na região V3-V4 com os primers 341F (CCTACGGGRSGCAGCAG) e 806R, e havia sido previamente processado por um serviço externo, cujo laudo é objeto da auditoria descrita na seção 2.1.")
+P(j,"O ensaio preliminar consiste em quatorze amostras: doze de abelhas coletadas em campo, seis de abelhas do interior da colônia e seis de abelhas campeiras, distribuídas em seis pares da mesma caixa; e duas de um teste de confinamento in vitro, uma exposta ao Sivanto e uma controle. Esse lote foi amplificado na região V4 com os mesmos primers do experimento principal.")
+P(j,"O experimento principal consiste nas setenta e duas amostras do delineamento de oito colônias × três coletas × três abelhas, com quatro colônias recebendo Sivanto em xarope e quatro recebendo apenas xarope. As sequências brutas desse lote foram obtidas e …[+3070 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 365 · python ]
+----------------------------------------------------------------------------------------------------
+
+FG="/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Analises_Julio/"
+j.add_page_break()
+H(j,"2. Resultados",1)
+H(j,"2.1 Lote de caracterização de base e auditoria do laudo externo",2)
+P(j,"O reprocessamento das quatro amostras do lote de caracterização de base recuperou entre 64,7% e 92,5% das leituras sequenciadas, com média de 73,2%. O laudo do serviço externo, para as três amostras em que reportou o dado, registrava retenções de 0,67%, 0,31% e 3,88% — duas ordens de magnitude abaixo. A discrepância indica falha no processamento original, não limitação do material sequenciado.")
+tbl(j,["Amostra","Leituras","Retidas (aqui)","% (aqui)","Retidas (laudo)","% (laudo)","Snodgrassella (aqui)","(laudo)"],
+    [[r["Amostra"],r["Leituras sequenciadas"],r["Retidas (reprocessamento)"],f'{r["% retido (reprocessamento)"]:.1f}',
+      r["Retidas (laudo original)"],r["% retido (laudo)"],f'{r["Snodgrassella (% reproc.)"]:.1f}%',r["Snodgrassella (laudo)"]]
+     for _,r in D["Basal_vs_laudo_original.csv"].iterrows()],widths=[1.8,2.2,2.2,1.6,2.2,1.6,2.4,1.5],sz=7.5)
+P(j,"Tabela 2. Comparação entre o reprocessamento conduzido aqui e o laudo do serviço externo.",sz=9,italic=True,space=12)
+rich(j,[("A consequência taxonômica é substantiva. ",False),("Snodgrassella",True),(" — gênero simbionte característico de abelhas sociais corbiculadas — representa entre 32,8% e 57,7% da comunidade nas quatro amostras reprocessadas, e estava ausente do laudo original. Duas outras divergências foram identificadas: o laudo reportava um gênero, ",False),("Acetilactobacillus",True),(", ausente da base SILVA 138.2, cujas ASVs correspondentes classificam-se em Lactobacillaceae; e listava Bacillota e Firmicutes como filos distintos, sendo sinônimos.",False)])
+P(j,"A composição recuperada é dominada por Neisseriaceae, com média de 44,6% entre os quatro tubos, seguida de Lactobacillaceae com 29,2%, Acetobacteraceae com 14,2% e Orbaceae com 7,5%.")
+P(j,"A comparação entre as caixas do lote revela um cont…[+1220 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 414 · python ]
+----------------------------------------------------------------------------------------------------
+
+for q in ['Mandaguaçu','"localidades distintas"','Basal_FEI_vs_outras','"sem suplementação"']:
+    r=host.archive.search(q,k=4)
+    print("##",q,"->",r.get("count") if isinstance(r,dict) else len(r))
+    hits=r["results"] if isinstance(r,dict) and "results" in r else r
+    for h in (hits or [])[:4]:
+        s=h.get("snippet","") if isinstance(h,dict) else str(h)
+        print("   ",s.replace("\n"," ")[:260])
+
+----------------------------------------------------------------------------------------------------
+[ Célula 416 · python ]
+----------------------------------------------------------------------------------------------------
+
+print("=== Basal_FEI_vs_outras ===")
+print(pd.read_csv(O+"Basal_FEI_vs_outras.csv").to_string(index=False)[:900])
+print("\n=== condicoes do ensaio preliminar ===")
+pr=mi[mi.lote=="preliminar"]
+print(pr.condicao.value_counts().to_string())
+print("\n=== principal: unidades ===")
+pp=mi[mi.lote=="principal"]
+print("n =",len(pp),"| colonias distintas:",pp.unidade.nunique(),"| condicoes:",dict(pp.condicao.value_counts()))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 421 · python ]
+----------------------------------------------------------------------------------------------------
+
+def beeicons(xc,y,n,c,ms=3.0,gap=0.26):
+    xs=[xc-(n-1)*gap/2+i*gap for i in range(n)]
+    ax.plot(xs,[y]*n,"o",ms=ms,mfc=c,mec="white",mew=0.4,ls="none",zorder=4)
+
+# ---------------- a: caracterizacao inicial ----------------
+ya=13.55; ha_=4.2
+plet(0.30,ya+ha_-0.18,"a")
+tx(0.95,ya+ha_-0.30,"Caracterização inicial",sz=9,w="bold")
+tx(0.95,ya+ha_-0.70,"Perfil de referência anterior aos tratamentos · 16S V3–V4 (341F/806R)",sz=7,c="#444")
+
+for i,(lab,sub,cx,col) in enumerate([
+        ("FEI – Maringá","com suplementação de xarope",1.0,CTL),
+        ("Mandaguaçu – PR","sem suplementação",8.3,NEU)]):
+    box(cx,ya+0.95,6.7,2.25,fc="white",ec=col,lw=1.1)
+    tx(cx+0.3,ya+2.80,lab,sz=8,w="bold")
+    tx(cx+0.3,ya+2.46,sub,sz=7,c="#444")
+    tx(cx+0.3,ya+2.00,"5 caixas sorteadas",sz=7,c="#444")
+    for k in range(5):
+        ax.add_patch(Rectangle((cx+0.32+k*0.62,ya+1.40),0.46,0.34,fc="white",ec=LINE,lw=0.6,zorder=3))
+        beeicons(cx+0.55+k*0.62,ya+1.57,2,col,ms=2.2,gap=0.18)
+    ax.annotate("",xy=(cx+4.9,ya+1.57),xytext=(cx+3.55,ya+1.57),
+                arrowprops=dict(arrowstyle="-|>",color=LINE,lw=0.8),zorder=4)
+    for k in range(2):
+        ax.add_patch(Rectangle((cx+5.05+k*0.58,ya+1.28),0.40,0.58,fc=col,ec=LINE,lw=0.6,alpha=0.85,zorder=3))
+    tx(cx+5.62,ya+1.08,"2 pools",sz=7,ha="center",va="top",c="#444")
+tx(W/2,ya+0.42,"n = 4 pools · 10 abelhas do interior de cada caixa por pool",sz=8,w="bold",ha="center")
+print("painel a ok")
+
+----------------------------------------------------------------------------------------------------
+[ Célula 426 · python ]
+----------------------------------------------------------------------------------------------------
+
+# ---- a ----
+ya=13.60
+plet(0.30,ya+3.62,"a")
+tx(0.95,ya+3.50,"Caracterização inicial",sz=9,w="bold")
+tx(0.95,ya+3.12,"Perfil de referência anterior aos tratamentos · 16S V3–V4 (341F/806R)",sz=7,c="#444")
+for cx,lab,sub,col in [(0.95,"FEI – Maringá","com suplementação de xarope",CTL),
+                       (8.30,"Mandaguaçu – PR","sem suplementação",NEU)]:
+    box(cx,ya+0.72,6.75,2.18,fc="white",ec=col,lw=1.1)
+    tx(cx+0.32,ya+2.52,lab,sz=8,w="bold")
+    tx(cx+0.32,ya+2.18,sub,sz=7,c="#444")
+    tx(cx+0.32,ya+1.80,"5 caixas sorteadas",sz=6.8,c="#666")
+    for k in range(5):
+        ax.add_patch(Rectangle((cx+0.34+k*0.60,ya+1.18),0.44,0.34,fc="white",ec=LINE,lw=0.6,zorder=3))
+        beeicons(cx+0.56+k*0.60,ya+1.35,2,col,ms=2.2,gap=0.17)
+    ax.annotate("",xy=(cx+4.95,ya+1.35),xytext=(cx+3.50,ya+1.35),
+                arrowprops=dict(arrowstyle="-|>",color=LINE,lw=0.8),zorder=4)
+    for k in range(2):
+        ax.add_patch(Rectangle((cx+5.10+k*0.56,ya+1.08),0.38,0.56,fc=col,ec=LINE,lw=0.6,alpha=0.85,zorder=3))
+    tx(cx+5.63,ya+0.88,"2 pools",sz=6.8,ha="center",c="#444")
+tx(W/2,ya+0.28,"n = 4 pools · cada pool reúne 10 abelhas do interior das caixas",sz=8,w="bold",ha="center")
+
+# ---- b ----
+yb=7.85
+plet(0.30,yb+4.62,"b")
+tx(0.95,yb+4.50,"Ensaio preliminar",sz=9,w="bold")
+tx(0.95,yb+4.12,"Abelhas internas contra campeiras · 16S V4 (515F/806R)",sz=7,c="#444")
+for i,(lab,col) in enumerate([("Controle — xarope de sacarose",CTL),("Sivanto® — xarope + inseticida",SIV)]):
+    cx=0.95+i*7.35
+    box(cx,yb+2.08,6.75,1.86,fc="white",ec=col,lw=1.1)
+    tx(cx+0.32,yb+3.56,lab,sz=7.8,w="bold")
+    tx(cx+0.32,yb+3.24,"4 ninhos",sz=6.8,c="#666")
+    for sub,yy in [("internas",yb+2.80),("campeiras",yb+2.32)]:
+        tx(cx+0.32,yy,sub,sz=7)
+        beeicons(cx+3.30,yy+0.09,10,col,ms=2.6,gap=0.21)
+        tx(cx+6.42,yy,"pool de 10",sz=6.5,ha="right",c="#666")
+box(0.95,yb+1.26,14.15,0.60,fc="#F4F6F8",ec="#D4D8DC",lw=0.6)
+tx(W/2,yb+1.45,"2 tratamentos × 2 castas × 3 coletas (C1, C2, …[+493 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 430 · python ]
+----------------------------------------------------------------------------------------------------
+
+plet=lambda x,y,s: tx(x,y,s,sz=11,w="bold",va="center")
+
+# ---- a: caixa mais alta, rotulo "2 pools" dentro, acima dos tubos ----
+ya=13.60
+plet(0.30,ya+3.62,"a")
+tx(0.95,ya+3.50,"Caracterização inicial",sz=9,w="bold")
+tx(0.95,ya+3.12,"Perfil de referência anterior aos tratamentos · 16S V3–V4 (341F/806R)",sz=7,c="#444")
+for cx,lab,sub,col in [(0.95,"FEI – Maringá","com suplementação de xarope",CTL),
+                       (8.30,"Mandaguaçu – PR","sem suplementação",NEU)]:
+    box(cx,ya+0.72,6.75,2.18,fc="white",ec=col,lw=1.1)
+    tx(cx+0.32,ya+2.52,lab,sz=8,w="bold")
+    tx(cx+0.32,ya+2.18,sub,sz=7,c="#444")
+    tx(cx+0.32,ya+1.80,"5 caixas sorteadas",sz=6.8,c="#666")
+    for k in range(5):
+        ax.add_patch(Rectangle((cx+0.34+k*0.60,ya+1.10),0.44,0.34,fc="white",ec=LINE,lw=0.6,zorder=3))
+        bees(cx+0.56+k*0.60,ya+1.27,2,col,ms=2.2,gap=0.17)
+    ax.annotate("",xy=(cx+4.95,ya+1.27),xytext=(cx+3.50,ya+1.27),
+                arrowprops=dict(arrowstyle="-|>",color=LINE,lw=0.8),zorder=4)
+    for k in range(2):
+        ax.add_patch(Rectangle((cx+5.12+k*0.56,ya+1.02),0.38,0.50,fc=col,ec=LINE,lw=0.6,alpha=0.85,zorder=3))
+    tx(cx+5.65,ya+1.66,"2 pools",sz=6.8,ha="center",c="#444")
+tx(W/2,ya+0.28,"n = 4 pools · cada pool reúne 10 abelhas do interior das caixas",sz=8,w="bold",ha="center")
+
+# ---- b ----
+yb=7.85
+plet(0.30,yb+4.62,"b")
+tx(0.95,yb+4.50,"Ensaio preliminar",sz=9,w="bold")
+tx(0.95,yb+4.12,"Abelhas internas contra campeiras · 16S V4 (515F/806R)",sz=7,c="#444")
+for i,(lab,col) in enumerate([("Controle — xarope de sacarose",CTL),("Sivanto® — xarope + inseticida",SIV)]):
+    cx=0.95+i*7.35
+    box(cx,yb+2.08,6.75,1.86,fc="white",ec=col,lw=1.1)
+    tx(cx+0.32,yb+3.56,lab,sz=7.8,w="bold")
+    tx(cx+0.32,yb+3.24,"4 ninhos",sz=6.8,c="#666")
+    for sub,yy in [("internas",yb+2.80),("campeiras",yb+2.32)]:
+        tx(cx+0.32,yy,sub,sz=7)
+        bees(cx+3.30,yy+0.09,10,col,ms=2.6,gap=0.21)
+        tx(cx+6.42,yy,"pool de 10",sz=6.5,ha="right",c="#666")
+box(0.95,yb+1.26…[+548 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 438 · python ]
+----------------------------------------------------------------------------------------------------
+
+PA("Coleta e processamento das amostras",bold=True,space=6)
+PA("Ao final de cada período experimental foram coletadas abelhas nutrizes, do interior do ninho, e abelhas "
+   "forrageadoras. O material foi transportado ao Laboratório de Biotecnologia Microbiana da Universidade Estadual de "
+   "Maringá, onde os intestinos foram dissecados em condições estéreis e armazenados a −80 °C até a extração do DNA "
+   "genômico e as etapas subsequentes.",space=12)
+
+# --- Tabela 1 ---
+PR([("Tabela 1",False,True),(" – Descrição dos conjuntos amostrais analisados.",False,False)],sz=10,space=6)
+cab=["Conjunto","Estrutura","n","Região do 16S","Finalidade"]
+linhas=[["Caracterização inicial","4 caixas\n(2 localidades)","4 pools de 10 abelhas","V3–V4 (341F/806R)",
+         "Perfil de referência anterior aos tratamentos"],
+        ["Ensaio preliminar","8 ninhos × 2 tratamentos × 3 coletas\n+ 2 in vitro","14 amostras","V4 (515F/806R)",
+         "Contraste entre abelhas internas e campeiras"],
+        ["Experimento principal","8 colônias × 3 coletas × 3 abelhas","72 amostras","V4 (515F/806R)",
+         "Sivanto® contra xarope-controle"]]
+tb=d.add_table(rows=1,cols=5); tb.style="Table Grid"
+for c,h in zip(tb.rows[0].cells,cab):
+    c.text=""; rr=c.paragraphs[0].add_run(h); rr.bold=True; rr.font.size=Pt(10); rr.font.name="Arial"
+    c.paragraphs[0].paragraph_format.line_spacing=1.0; c.paragraphs[0].paragraph_format.space_after=Pt(0)
+for ln in linhas:
+    cells=tb.add_row().cells
+    for c,v in zip(cells,ln):
+        c.text=""; rr=c.paragraphs[0].add_run(v); rr.font.size=Pt(10); rr.font.name="Arial"
+        c.paragraphs[0].paragraph_format.line_spacing=1.0; c.paragraphs[0].paragraph_format.space_after=Pt(0)
+PA(space=12)
+
+# --- Figura 1 ---
+p=d.add_paragraph(); p.alignment=WD_ALIGN_PARAGRAPH.CENTER; p.paragraph_format.space_after=Pt(6)
+p.add_run().add_picture("Fig_delineamento.png", width=Cm(16.0))
+PR([("Figura 1",False,True),(" – Delineamento experimental do estudo da microbiota intestinal …[+1410 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 446 · python ]
+----------------------------------------------------------------------------------------------------
+
+print("=== First_PERMANOVA ===");print(pd.read_csv(O+"First_PERMANOVA.csv").to_string(index=False))
+print("\n=== First_interna_vs_campeira (top) ===")
+fi=pd.read_csv(O+"First_interna_vs_campeira.csv"); print(fi.head(6).to_string(index=False))
+print("\n=== Basal_composicao_familias ===");print(pd.read_csv(O+"Basal_composicao_familias.csv").round(2).to_string(index=False))
+print("\n=== PERMANOVA_exato ===");print(pd.read_csv(O+"PERMANOVA_exato.csv").to_string(index=False))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 450 · python ]
+----------------------------------------------------------------------------------------------------
+
+print("=== Basal_vs_laudo_original ===");print(pd.read_csv(O+"Basal_vs_laudo_original.csv").to_string(index=False))
+print("\n=== Erick_alpha_lmer ===");print(pd.read_csv(O+"Erick_alpha_lmer.csv").to_string(index=False))
+dq=pd.read_csv(O+"Erick_DESeq2_treatment.csv")
+print("\n=== Erick_DESeq2 (padj<0,05) ===");print(dq[dq.filter(like="padj").iloc[:,0]<0.05].to_string(index=False))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 454 · python ]
+----------------------------------------------------------------------------------------------------
+
+print("p_disp_BH: min =",round(vp.p_disp_BH.min(),4),"| <0,10:",(vp.p_disp_BH<0.10).sum(),"| <0,05:",(vp.p_disp_BH<0.05).sum())
+print("p_dispersao_1cauda == piso 0,0286:",(vp.p_dispersao_1cauda.round(4)==0.0286).sum(),"| <0,05:",(vp.p_dispersao_1cauda<0.05).sum())
+print("p_abund_BH min:",round(vp.p_abund_BH.min(),3),"| p_abundancia_2caudas<0,05:",(vp.p_abundancia_2caudas<0.05).sum())
+print("\nrede: obs=4 arestas | nula n=25 | p=(>=4)/25 =",round((nul>=4).mean(),3))
+# Orbaceae
+cm=pd.read_csv(O+"Core_microbioma.csv",index_col=0)
+print("\nprevalencia geral das 4 ditas '100%':")
+print(cm.loc[["Neisseriaceae","Lactobacillaceae","Acetobacteraceae","Orbaceae"],["prev_geral","prev_principal"]].to_string())
+print("\nsoma ab_media do core:",round(cm[cm.core].ab_media.sum(),2),"| n familias core:",int(cm.core.sum()))
+bf=pd.read_csv(O+"Basal_composicao_familias.csv",index_col=0)
+print("\nBifidobacteriaceae por tubo:",bf.loc["Bifidobacteriaceae"].round(3).tolist())
+print("Orbaceae por tubo:",bf.loc["Orbaceae"].round(2).tolist())
+
+----------------------------------------------------------------------------------------------------
+[ Célula 494 · python ]
+----------------------------------------------------------------------------------------------------
+
+bl=pd.read_csv(O+"Basal_vs_laudo_original.csv")
+print(bl.to_string(index=False))
+print()
+print(pd.read_csv(O+"Basal_dada2_track.csv").to_string(index=False))

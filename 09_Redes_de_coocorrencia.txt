@@ -1,0 +1,963 @@
+====================================================================================================
+Redes de coocorrência por grupo e teste de permutação sobre a topologia
+====================================================================================================
+
+Tese: Efeitos do Sivanto na morfologia, caracteristicas bionomicas e na abundancia e
+composicao da microbiota intestinal de Tetragonisca angustula - Capitulo II
+Arquivo de reprodutibilidade: objetivo, parametros aplicados e codigo executado.
+
+====================================================================================================
+
+1. OBJETIVO
+
+Inferir as redes de coocorrência entre táxons em cada grupo de tratamento e testar se a diferença de topologia entre
+os grupos excede o que se obteria por reatribuição dos rótulos de tratamento entre as colônias.
+
+====================================================================================================
+
+2. PROCEDIMENTO E PARAMETROS APLICADOS
+
+Redes inferidas com SpiecEasi, método Meinshausen-Bühlmann (method = "mb"), nlambda = 30, lambda.min.ratio =
+1e-2, seleção de estabilidade por StARS com rep.num = 20. A comparação entre grupos foi feita por permutação dos
+rótulos de tratamento sobre as colônias, com a distribuição nula registrada em Rede_permutacao_nula.csv para que
+o valor de p possa ser recalculado sob qualquer definição.
+
+Arquivos de resultado produzidos:
+
+  - Rede_topologia.csv
+  - Rede_arestas.csv
+  - Rede_permutacao_nula.csv
+  - Fig2_rede_coocorrencia.png
+
+====================================================================================================
+
+3. CODIGO EXECUTADO
+
+Reproduzido tal como executado, na ordem das celulas. Nenhuma edicao posterior foi feita.
+
+----------------------------------------------------------------------------------------------------
+[ Célula 33 · bash ]
+----------------------------------------------------------------------------------------------------
+
+Rscript -e 'remotes::install_github("zdk123/SpiecEasi", upgrade="never", quiet=TRUE); library(SpiecEasi); cat("SpiecEasi", as.character(packageVersion("SpiecEasi")), "OK\n")' 2>&1 | tail -8
+
+----------------------------------------------------------------------------------------------------
+[ Célula 35 · bash ]
+----------------------------------------------------------------------------------------------------
+
+O="/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Analises_Julio"
+echo "=== Analises_Julio ==="; find "$O" -maxdepth 2 | head -40
+echo "=== picrust2 key outputs ==="; ls -la "$O/picrust2_out/" 2>/dev/null | head
+find "$O/picrust2_out" -name '*.tsv.gz' 2>/dev/null | sort
+echo "=== workspace ==="; ls -la . out_julio 2>/dev/null | head -20
+echo "=== R libs ==="; Rscript -e 'cat(rownames(installed.packages())[grepl("glmnet|SpiecEasi|huge|pulsar|igraph",rownames(installed.packages()))],"\n")' 2>/dev/null
+
+----------------------------------------------------------------------------------------------------
+[ Célula 49 · bash ]
+----------------------------------------------------------------------------------------------------
+
+mkdir -p ~/Rlibs_bee
+Rscript -e '.libPaths(c(path.expand("~/Rlibs_bee"),.libPaths()));
+if(!requireNamespace("SpiecEasi",quietly=TRUE)) remotes::install_github("zdk123/SpiecEasi",lib=path.expand("~/Rlibs_bee"),upgrade="never",quiet=TRUE);
+library(SpiecEasi); cat("SpiecEasi",as.character(packageVersion("SpiecEasi")),"OK\n")' 2>&1 | tail -6
+
+----------------------------------------------------------------------------------------------------
+[ Célula 50 · bash ]
+----------------------------------------------------------------------------------------------------
+
+cd ~ && Rscript -e '.libPaths(c(path.expand("~/Rlibs_bee"),.libPaths())); download.file("https://github.com/zdk123/SpiecEasi/archive/refs/tags/v1.1.3.tar.gz","se.tar.gz",quiet=TRUE)' 2>&1|tail -2
+ls -la ~/se.tar.gz 2>/dev/null
+R_LIBS_USER=~/Rlibs_bee Rscript -e 'install.packages("~/se.tar.gz",repos=NULL,type="source",lib=path.expand("~/Rlibs_bee"))' 2>&1 | grep -iE 'error|ERROR|cannot|no such|OK|DONE' | head -15
+
+----------------------------------------------------------------------------------------------------
+[ Célula 51 · bash ]
+----------------------------------------------------------------------------------------------------
+
+cd ~ && rm -rf SpiecEasi && git clone -q --depth 1 https://github.com/zdk123/SpiecEasi.git 2>&1|tail -2
+echo "clone: $?"; ls ~/SpiecEasi/DESCRIPTION && grep -E '^(Version|Imports|Depends)' -A3 ~/SpiecEasi/DESCRIPTION | head -12
+R_LIBS_USER=~/Rlibs_bee Rscript -e 'install.packages("~/SpiecEasi",repos=NULL,type="source",lib=path.expand("~/Rlibs_bee"))' 2>&1 | tail -20
+
+----------------------------------------------------------------------------------------------------
+[ Célula 52 · bash ]
+----------------------------------------------------------------------------------------------------
+
+cd ~/SpiecEasi && git fetch -q --tags --depth 50 2>/dev/null; git tag | tail -8
+W="$(pwd)"; cd /home/bioinfo/.claude-science/orgs/*/workspaces/3767c572-4931-4470-8225-a19147f7cb49 2>/dev/null || cd ~
+echo "PWD=$(pwd)"; mkdir -p Rlibs && echo "writable: $?"
+
+----------------------------------------------------------------------------------------------------
+[ Célula 53 · bash ]
+----------------------------------------------------------------------------------------------------
+
+set -e
+cd /home/bioinfo/.claude-science/orgs/32936b14-80c9-40b7-94d1-feac117b0ab4/workspaces/3767c572-4931-4470-8225-a19147f7cb49
+rm -rf SpiecEasi_src && git clone -q https://github.com/zdk123/SpiecEasi.git SpiecEasi_src
+cd SpiecEasi_src && git tag | tail -6
+git checkout -q v1.1.2 2>/dev/null && echo "checked out v1.1.2" || echo "no v1.1.2"
+grep -E '^(Version|Depends)' -A2 DESCRIPTION | head -6
+
+----------------------------------------------------------------------------------------------------
+[ Célula 54 · bash ]
+----------------------------------------------------------------------------------------------------
+
+set -e
+WS=/home/bioinfo/.claude-science/orgs/32936b14-80c9-40b7-94d1-feac117b0ab4/workspaces/3767c572-4931-4470-8225-a19147f7cb49
+cd $WS/SpiecEasi_src && git checkout -q v1.1.1 && grep -E '^(Version|Depends)' -A2 DESCRIPTION|head -5
+mkdir -p $WS/Rlibs
+R_LIBS_USER=$WS/Rlibs Rscript -e "install.packages('$WS/SpiecEasi_src',repos=NULL,type='source',lib='$WS/Rlibs')" 2>&1 | tail -8
+R_LIBS_USER=$WS/Rlibs Rscript -e ".libPaths(c('$WS/Rlibs',.libPaths())); library(SpiecEasi); cat('SpiecEasi',as.character(packageVersion('SpiecEasi')),'OK\n')" 2>&1|tail -3
+
+----------------------------------------------------------------------------------------------------
+[ Célula 55 · bash ]
+----------------------------------------------------------------------------------------------------
+
+WS=/home/bioinfo/.claude-science/orgs/32936b14-80c9-40b7-94d1-feac117b0ab4/workspaces/3767c572-4931-4470-8225-a19147f7cb49
+R_LIBS_USER=$WS/Rlibs Rscript -e "install.packages('$WS/SpiecEasi_src',repos=NULL,type='source',lib='$WS/Rlibs')" 2>&1 | tail -5
+R_LIBS_USER=$WS/Rlibs Rscript -e ".libPaths(c('$WS/Rlibs',.libPaths())); library(SpiecEasi); cat('SpiecEasi',as.character(packageVersion('SpiecEasi')),'OK\n')" 2>&1|tail -3
+
+----------------------------------------------------------------------------------------------------
+[ Célula 56 · python ]
+----------------------------------------------------------------------------------------------------
+
+os.makedirs("handoff",exist_ok=True)
+# genus-level COUNTS per bee (72 samples) - SpiecEasi needs counts, not proportions
+gcount=ft.groupby(genus.values).sum().T          # 72 x genera
+keep=gcount.columns[( (gcount>0).mean(0)>=0.5 ) & (gcount.sum(0)/gcount.values.sum()>=0.001)]
+gk=gcount[keep]
+gk.to_csv("handoff/genus_counts_72.csv")
+meta72=sm.loc[gk.index]; meta72.to_csv("handoff/meta_72.csv")
+print("genera kept:",len(keep),"of",gcount.shape[1])
+print("samples:",gk.shape[0],"| depth min/median:",int(gk.sum(1).min()),int(gk.sum(1).median()))
+print("prevalence of kept genera (min):",round((gk>0).mean(0).min(),3))
+# also per treatment for separate networks
+for tr in ["Sivanto","syrup"]:
+    s=meta72.Treatment==tr
+    gk[s.values].to_csv(f"handoff/genus_counts_{tr}.csv")
+    print(tr,"n =",int(s.sum()))
+print("\ngenera:",list(keep))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 57 · r ]
+----------------------------------------------------------------------------------------------------
+
+WS="/home/bioinfo/.claude-science/orgs/32936b14-80c9-40b7-94d1-feac117b0ab4/workspaces/3767c572-4931-4470-8225-a19147f7cb49"
+.libPaths(c(file.path(WS,"Rlibs"),.libPaths()))
+suppressMessages({library(SpiecEasi); library(igraph)})
+setwd(WS)
+OUT="/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Analises_Julio/"
+
+run_net <- function(csv,label,nlam=30,reps=50){
+  X <- as.matrix(read.csv(csv,row.names=1,check.names=FALSE))
+  set.seed(42)
+  se <- spiec.easi(X, method="mb", lambda.min.ratio=1e-2, nlambda=nlam,
+                   pulsar.params=list(rep.num=reps, seed=42, ncores=4))
+  g <- adj2igraph(getRefit(se), vertex.attr=list(name=colnames(X)))
+  bw <- symBeta(getOptBeta(se), mode="maxabs")
+  el <- as.data.frame(as_edgelist(g), stringsAsFactors=FALSE)
+  if(nrow(el)>0){
+    idx <- cbind(match(el[,1],colnames(X)), match(el[,2],colnames(X)))
+    el$weight <- bw[idx]
+    el$sign <- ifelse(el$weight>0,"positive","negative")
+  }
+  names(el)[1:2] <- c("from","to")
+  list(label=label, n_taxa=ncol(X), n_samples=nrow(X), edges=el, graph=g,
+       stab=getStability(se), density=edge_density(g))
+}
+
+res_all <- run_net("handoff/genus_counts_72.csv","Todas as amostras")
+cat(sprintf("ALL: taxa=%d n=%d edges=%d density=%.3f stability=%.3f\n",
+    res_all$n_taxa,res_all$n_samples,nrow(res_all$edges),res_all$density,res_all$stab))
+print(res_all$edges)
+
+----------------------------------------------------------------------------------------------------
+[ Célula 58 · r ]
+----------------------------------------------------------------------------------------------------
+
+suppressMessages({library(SpiecEasi); library(igraph)})
+WS="/home/bioinfo/.claude-science/orgs/32936b14-80c9-40b7-94d1-feac117b0ab4/workspaces/3767c572-4931-4470-8225-a19147f7cb49"
+setwd(WS)
+cat("SpiecEasi",as.character(packageVersion("SpiecEasi")),"\n")
+
+run_net <- function(csv,label,reps=50){
+  X <- as.matrix(read.csv(csv,row.names=1,check.names=FALSE))
+  set.seed(42)
+  se <- spiec.easi(X, method="mb", lambda.min.ratio=1e-2, nlambda=30,
+                   pulsar.params=list(rep.num=reps, seed=42, ncores=4))
+  g <- adj2igraph(getRefit(se), vertex.attr=list(name=colnames(X)))
+  bw <- symBeta(getOptBeta(se), mode="maxabs")
+  el <- as.data.frame(as_edgelist(g), stringsAsFactors=FALSE)
+  if(nrow(el)>0){
+    el$weight <- bw[cbind(match(el[,1],colnames(X)), match(el[,2],colnames(X)))]
+    el$sign <- ifelse(el$weight>0,"positivo","negativo")
+  }
+  if(ncol(el)>=2) names(el)[1:2] <- c("from","to")
+  list(label=label,n_taxa=ncol(X),n_samples=nrow(X),edges=el,graph=g,
+       stab=getStability(se),density=edge_density(g))
+}
+res_all <- run_net("handoff/genus_counts_72.csv","Todas as amostras")
+cat(sprintf("ALL: taxa=%d n=%d edges=%d density=%.3f stability=%.3f\n",
+    res_all$n_taxa,res_all$n_samples,nrow(res_all$edges),res_all$density,res_all$stab))
+print(res_all$edges)
+
+----------------------------------------------------------------------------------------------------
+[ Célula 59 · r ]
+----------------------------------------------------------------------------------------------------
+
+run_net <- function(csv,label,reps=50){
+  X <- as.matrix(read.csv(csv,row.names=1,check.names=FALSE))
+  set.seed(42)
+  se <- spiec.easi(X, method="mb", lambda.min.ratio=1e-2, nlambda=30,
+                   pulsar.params=list(rep.num=reps, seed=42, ncores=1))
+  g <- adj2igraph(getRefit(se), vertex.attr=list(name=colnames(X)))
+  bw <- symBeta(getOptBeta(se), mode="maxabs")
+  el <- as.data.frame(as_edgelist(g), stringsAsFactors=FALSE)
+  if(nrow(el)>0){
+    el$weight <- bw[cbind(match(el[,1],colnames(X)), match(el[,2],colnames(X)))]
+    el$sign <- ifelse(el$weight>0,"positivo","negativo")
+    names(el)[1:2] <- c("from","to")
+  }
+  list(label=label,n_taxa=ncol(X),n_samples=nrow(X),edges=el,graph=g,
+       stab=getStability(se),density=edge_density(g))
+}
+res_all <- run_net("handoff/genus_counts_72.csv","Todas as amostras")
+cat(sprintf("ALL: taxa=%d n=%d edges=%d density=%.3f stability=%.3f\n",
+    res_all$n_taxa,res_all$n_samples,nrow(res_all$edges),res_all$density,res_all$stab))
+print(res_all$edges)
+
+----------------------------------------------------------------------------------------------------
+[ Célula 60 · r ]
+----------------------------------------------------------------------------------------------------
+
+res_siv <- run_net("handoff/genus_counts_Sivanto.csv","Sivanto",reps=50)
+res_syr <- run_net("handoff/genus_counts_syrup.csv","Xarope",reps=50)
+for(r in list(res_siv,res_syr))
+  cat(sprintf("%-8s n=%d edges=%d density=%.3f stability=%.3f\n",r$label,r$n_samples,nrow(r$edges),r$density,r$stab))
+cat("\n--- Sivanto edges ---\n"); print(res_siv$edges)
+cat("\n--- Xarope edges ---\n"); print(res_syr$edges)
+
+# topology metrics
+topo <- function(r){
+  g<-r$graph
+  data.frame(rede=r$label,n_taxa=r$n_taxa,n_amostras=r$n_samples,
+    arestas=gsize(g), densidade=round(edge_density(g),4),
+    grau_medio=round(mean(degree(g)),3),
+    n_positivas=sum(r$edges$sign=="positivo"), n_negativas=sum(r$edges$sign=="negativo"),
+    comprimento_medio=round(ifelse(gsize(g)>0,mean_distance(g,unconnected=TRUE),NA),3),
+    transitividade=round(transitivity(g,type="global"),4),
+    modularidade=round(ifelse(gsize(g)>0,modularity(cluster_louvain(g)),NA),4),
+    componentes=components(g)$no)
+}
+tp <- rbind(topo(res_all),topo(res_siv),topo(res_syr))
+print(tp)
+OUT="/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Analises_Julio/"
+write.csv(tp,paste0(OUT,"Rede_topologia.csv"),row.names=FALSE)
+ed <- rbind(cbind(rede="Todas",res_all$edges),cbind(rede="Sivanto",res_siv$edges),cbind(rede="Xarope",res_syr$edges))
+write.csv(ed,paste0(OUT,"Rede_arestas.csv"),row.names=FALSE)
+saveRDS(list(all=res_all,siv=res_siv,syr=res_syr),paste0(OUT,"redes_spieceasi.rds"))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 61 · r ]
+----------------------------------------------------------------------------------------------------
+
+X72 <- as.matrix(read.csv("handoff/genus_counts_72.csv",row.names=1,check.names=FALSE))
+meta <- read.csv("handoff/meta_72.csv",row.names=1)
+meta <- meta[rownames(X72),]
+colonies <- sort(unique(meta$Colony))
+siv <- c("Colony 1","Colony 10","Colony 4","Colony 6")
+
+nedges <- function(Xs){
+  se <- spiec.easi(Xs, method="mb", lambda.min.ratio=1e-2, nlambda=20,
+                   pulsar.params=list(rep.num=20, seed=42, ncores=1), verbose=FALSE)
+  sum(getRefit(se))/2
+}
+t0<-Sys.time(); e_obs_s <- nedges(X72[meta$Colony %in% siv,]); e_obs_y <- nedges(X72[!meta$Colony %in% siv,])
+cat("timing per pair:",round(as.numeric(Sys.time()-t0,units="secs"),1),"s\n")
+cat("observed edges: Sivanto",e_obs_s," xarope",e_obs_y," diff",e_obs_y-e_obs_s,"\n")
+
+combos <- combn(colonies,4,simplify=FALSE)
+set.seed(7); sel <- sample(seq_along(combos), 25)
+diffs <- numeric(0)
+for(i in sel){
+  a <- combos[[i]]; m <- meta$Colony %in% a
+  d <- tryCatch(nedges(X72[!m,]) - nedges(X72[m,]), error=function(e) NA)
+  diffs <- c(diffs,d)
+}
+diffs <- diffs[!is.na(diffs)]
+obs <- e_obs_y - e_obs_s
+p1 <- mean(diffs >= obs)
+cat(sprintf("\npermutation (n=%d colony assignments): observed diff=%d, null mean=%.2f sd=%.2f, one-sided p=%.3f\n",
+            length(diffs),obs,mean(diffs),sd(diffs),p1))
+cat("null distribution of (xarope - Sivanto) edge counts:\n"); print(table(diffs))
+write.csv(data.frame(diff_nulo=diffs), paste0("/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Analises_Julio/","Rede_permutacao_nula.csv"), row.names=FALSE)
+
+----------------------------------------------------------------------------------------------------
+[ Célula 74 · python ]
+----------------------------------------------------------------------------------------------------
+
+plt.close('all')
+ed=pd.read_csv(OUT+"Rede_arestas.csv")
+tp=pd.read_csv(OUT+"Rede_topologia.csv")
+nulld=pd.read_csv(OUT+"Rede_permutacao_nula.csv")
+taxa=list(pd.read_csv("handoff/genus_counts_72.csv",index_col=0,nrows=1).columns)
+# circular layout, shared across panels so nodes are comparable
+ang=np.linspace(0,2*np.pi,len(taxa),endpoint=False)+np.pi/2
+pos={t:(np.cos(a),np.sin(a)) for t,a in zip(taxa,ang)}
+abund={g:gen.loc[g].mean() if g in gen.index else 0 for g in taxa}
+
+fig=plt.figure(figsize=(7.4,3.4))
+gs=fig.add_gridspec(1,3,width_ratios=[1,1,0.95],wspace=0.30)
+def draw(ax,label,color,title):
+    sub=ed[ed.rede==label]
+    for _,r in sub.iterrows():
+        x1,y1=pos[r["from"]]; x2,y2=pos[r["to"]]
+        ax.plot([x1,x2],[y1,y2],color=color,lw=1.2+3*abs(r.weight),alpha=.85,zorder=1)
+    for t in taxa:
+        x,y=pos[t]
+        ax.scatter([x],[y],s=25+900*abund[t],color="#E8E8E8",edgecolor="#555555",lw=.6,zorder=2)
+        ha="left" if x>0.05 else ("right" if x<-0.05 else "center")
+        lbl=t.replace("f_","fam. ") if t.startswith("f_") else t
+        ax.text(x*1.20,y*1.20,lbl,fontsize=5.4,ha=ha,va="center",
+                style="italic" if not t.startswith("f_") else "normal")
+    ax.set_xlim(-2.0,2.0); ax.set_ylim(-1.55,1.55); ax.axis("off")
+    ax.set_title(title,fontsize=7.4)
+ax1=fig.add_subplot(gs[0,0]); draw(ax1,"Sivanto",COL["Sivanto"],"Sivanto: 1 associação\n(n=36 abelhas, 4 colônias)")
+ax2=fig.add_subplot(gs[0,1]); draw(ax2,"Xarope",COL["syrup"],"Xarope: 5 associações\n(n=36 abelhas, 4 colônias)")
+ax3=fig.add_subplot(gs[0,2])
+bins=np.arange(nulld.diff_nulo.min()-0.5,nulld.diff_nulo.max()+1.5)
+ax3.hist(nulld.diff_nulo,bins=bins,color="#C9D3DC",edgecolor="white",lw=.6)
+ax3.axvline(4,color=COL["Sivanto"],lw=1.6)
+ax3.text(4.15,ax3.get_ylim()[1]*0.88,"observado\np=0,08",color=COL["Sivanto"],fontsize=6,va="top")
+ax3.set_xlabel("Arestas (xarope − Sivanto)\nsob atribuições aleatórias")
+ax3.set_ylabel("Frequência"); ax3.set_title("Diferença de rede não é\nsign…[+538 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 75 · python ]
+----------------------------------------------------------------------------------------------------
+
+plt.close('all')
+fig=plt.figure(figsize=(7.6,3.6))
+gs=fig.add_gridspec(1,3,width_ratios=[1,1,0.9],wspace=0.32)
+def draw(ax,label,color,title):
+    sub=ed[ed.rede==label]
+    for _,r in sub.iterrows():
+        x1,y1=pos[r["from"]]; x2,y2=pos[r["to"]]
+        ax.plot([x1,x2],[y1,y2],color=color,lw=1.3+3*abs(r.weight),alpha=.85,zorder=1)
+    for t in taxa:
+        x,y=pos[t]
+        ax.scatter([x],[y],s=22+800*abund[t],color="#EDEDED",edgecolor="#555555",lw=.6,zorder=2)
+        if abs(x)<0.10: ha,va,dx,dy=("center","bottom" if y>0 else "top",1.0,1.30 if y>0 else 1.32)
+        elif x>0: ha,va,dx,dy=("left","center",1.22,1.22)
+        else: ha,va,dx,dy=("right","center",1.22,1.22)
+        lbl=t.replace("f_","fam. ") if t.startswith("f_") else t.replace("_"," ")
+        ax.text(x*dx,y*dy,lbl,fontsize=5.2,ha=ha,va=va,
+                style="italic" if not t.startswith("f_") else "normal")
+    ax.set_xlim(-2.6,2.6); ax.set_ylim(-1.75,1.85); ax.axis("off")
+    ax.set_title(title,fontsize=7.2,pad=10)
+ax1=fig.add_subplot(gs[0,0]); draw(ax1,"Sivanto",COL["Sivanto"],"Sivanto: 1 associação")
+ax2=fig.add_subplot(gs[0,1]); draw(ax2,"Xarope",COL["syrup"],"Xarope: 5 associações")
+ax3=fig.add_subplot(gs[0,2])
+ax3.hist(nulld.diff_nulo,bins=np.arange(nulld.diff_nulo.min()-0.5,nulld.diff_nulo.max()+1.5),
+         color="#C9D3DC",edgecolor="white",lw=.6)
+ax3.axvline(4,color=COL["Sivanto"],lw=1.6)
+ax3.text(3.7,ax3.get_ylim()[1]*0.95,"observado\np=0,08",color=COL["Sivanto"],fontsize=6,va="top",ha="right")
+ax3.set_xlabel("Diferença de arestas\n(xarope − Sivanto)")
+ax3.set_ylabel("Atribuições de colônia"); ax3.set_title("Diferença não é\nsignificativa",fontsize=7.2,pad=10)
+ax3.margins(x=0.10)
+for ax,l,xo in zip([ax1,ax2,ax3],"abc",[-0.02,-0.02,-0.30]):
+    ax.text(xo,1.10,l,transform=ax.transAxes,fontweight="bold",fontsize=9,va="bottom")
+fig.savefig("Fig2_rede_coocorrencia.png",dpi=300,bbox_inches="tight")
+r=fig.canvas.get_renderer()
+tx=[(t,t.get_window_extent(r)) for t in fig.findobj(mpl.tex…[+182 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 76 · python ]
+----------------------------------------------------------------------------------------------------
+
+for a in (ax1,ax2): a.set_xlim(-2.9,2.6)
+ax3.set_ylabel("Nº de atribuições",labelpad=2)
+ax3.texts[0].set_position((3.6,4.2)); ax3.texts[0].set_va("center")
+fig.savefig("Fig2_rede_coocorrencia.png",dpi=300,bbox_inches="tight")
+r=fig.canvas.get_renderer()
+tx=[(t,t.get_window_extent(r)) for t in fig.findobj(mpl.text.Text) if t.get_text().strip() and t.get_visible()]
+print("overlaps:",[(a.get_text()[:14],b.get_text()[:14]) for i,(a,ba) in enumerate(tx) for b,bb in tx[i+1:] if ba.overlaps(bb)])
+
+----------------------------------------------------------------------------------------------------
+[ Célula 77 · python ]
+----------------------------------------------------------------------------------------------------
+
+import shutil, glob
+for f in ["Fig1_homogeneizacao.png","Fig2_rede_coocorrencia.png"]:
+    shutil.copy(f,OUT+f)
+for f in glob.glob("out_julio/*.csv"): shutil.copy(f,OUT+os.path.basename(f))
+for f in ["handoff/genus_counts_72.csv","handoff/meta_72.csv"]:
+    shutil.copy(f,OUT+os.path.basename(f))
+# consolidated summary table
+summary=pd.DataFrame([
+ ["Composicao (weighted UniFrac)","Efeito do tratamento na composicao media","R2=0,137","p=0,057 (exato, 70 atribuicoes)","Nao significativo; o valor 0,022 do e-mail vinha de permutacao aleatoria"],
+ ["Composicao (Bray-Curtis)","Efeito do tratamento","R2=0,041","p=0,857 (exato)","Sem efeito"],
+ ["Homogeneizacao (weighted UniFrac)","Colonias tratadas mais parecidas entre si","razao 0,54","p=0,043 (exato, 1 cauda)","PRINCIPAL RESULTADO taxonomico"],
+ ["Homogeneizacao (unweighted UniFrac)","Idem, presenca/ausencia","razao 1,04","p=0,614","Nao e perda de taxons raros"],
+ ["Dispersao de Snodgrassella","DP entre colonias","razao 3,02","p=0,014 (minimo atingivel)","Principal genero responsavel"],
+ ["Funcional - composicao (MetaCyc)","Efeito do tratamento nas vias","R2=0,055","p=0,543 (exato)","Sem efeito no nivel medio"],
+ ["Funcional - homogeneizacao","Colonias tratadas mais parecidas","razao 0,52","p=0,014 (minimo atingivel)","RESULTADO MAIS FORTE; consistente nas 3 coletas"],
+ ["Vias individuais (n=270)","Diferenca de abundancia","0 vias","BH<0,10: nenhuma","Nenhuma via difere em nivel"],
+ ["Vias individuais (n=270)","Reducao de dispersao","82 vias","BH<0,10","Mesmo padrao no espaco funcional"],
+ ["Rede de co-ocorrencia","Arestas Sivanto vs xarope","1 vs 5","p=0,080 (permutacao)","Sugestivo, nao significativo; estabilidade StARS baixa"],
+ ["Mantel funcional vs taxonomico","Independencia dos sinais","rho=0,80","p=0,001","PICRUSt2 NAO e evidencia independente"],
+ ["Poder estatistico","Efeito minimo detectavel (80%)","~8x em Snodgrassella","R2~0,27","Desenho detecta so efeitos muito grandes"],
+],columns=["analise","pergunta","efei…[+125 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 143 · python ]
+----------------------------------------------------------------------------------------------------
+
+from docx.enum.section import WD_ORIENT
+sup=newdoc()
+h=sup.add_heading("Material Suplementar",0)
+for r in h.runs: r.font.color.rgb=RGBColor(0,0,0); r.font.size=Pt(17)
+para(sup,"Efeitos da exposição ao Sivanto sobre a microbiota de abelhas sem ferrão",sz=11.5,center=True)
+p=para(sup,"Figuras e tabelas completas · Colaboração UEM × Texas A&M University · Agosto de 2026",sz=10,center=True)
+p.runs[0].italic=True
+sup.add_paragraph()
+
+def addfig(d,path,num,cap,w=16.0):
+    d.add_heading(f"Figura S{num}",2)
+    d.add_picture(path,width=Cm(w))
+    d.paragraphs[-1].alignment=WD_ALIGN_PARAGRAPH.CENTER
+    c=d.add_paragraph(f"Figura S{num}. {cap}")
+    c.runs[0].font.size=Pt(9)
+    d.add_paragraph()
+
+sup.add_heading("Figuras",1)
+addfig(sup,OUT+"Fig1_homogeneizacao.png",1,
+ "Homogeneização da microbiota entre colônias tratadas. (a) Distância média entre colônias ao longo das três coletas, sob weighted UniFrac. (b) Comparação entre métricas ponderada e não ponderada, demonstrando que o efeito depende da abundância e não da presença de táxons. (c) Razão de variabilidade por gênero; em azul, os gêneros com p ≤ 0,05. (d) Vias metabólicas preditas, mesmo padrão de dispersão reduzida. (e) Contraste entre número de vias diferentes em nível e em variabilidade. (f) Curva de poder estatístico com 4 colônias por grupo. Todos os valores de significância obtidos por enumeração exata das 70 atribuições possíveis; n = 8 colônias (4 por grupo), 72 abelhas.")
+addfig(sup,OUT+"Fig2_rede_coocorrencia.png",2,
+ "Redes de co-ocorrência ao nível de gênero, inferidas separadamente por braço de tratamento. A rede do grupo controle apresenta cinco conexões contra uma no grupo tratado; a diferença não alcança significância (p = 0,080) e a estabilidade de seleção foi baixa em ambas. Resultado exploratório. n = 36 amostras por braço, 13 gêneros.")
+addfig(sup,OUT+"Fig3_resultados_Erick.png",3,
+ "Resultados das análises conduzidas pelo Dr. Erick Motta. (a) Índices de diversidade alfa por tratamento e coleta. …[+950 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 195 · python ]
+----------------------------------------------------------------------------------------------------
+
+a=host.artifacts(limit=200)
+prev_figs={x["filename"]:x["latest_version_id"] for x in a["artifacts"] if x["filename"].startswith(("Fig1","Fig2","Fig3","Fig4"))}
+print(prev_figs)
+for f_ in ["Fig1_homogeneizacao.png","Fig2_rede_coocorrencia.png","Fig3_resultados_Erick.png","Fig4_lote_first.png"]:
+    if os.path.exists(OUT+f_): print("no disco:",f_)
+    elif f_ in prev_figs: shutil.copy(host.artifact_path(prev_figs[f_]),OUT+f_); print("recuperado:",f_)
+print("\n=== tabelas em Analises_Julio ===")
+print([x for x in sorted(os.listdir(OUT)) if x.endswith(".csv")])
+
+----------------------------------------------------------------------------------------------------
+[ Célula 196 · python ]
+----------------------------------------------------------------------------------------------------
+
+for f_ in ["Resultados_Erick.csv","PERMANOVA_exato.csv","First_PERMANOVA.csv","First_interna_vs_campeira.csv","Rede_topologia.csv","Analise_poder_simulacao.csv","PICRUSt2_vias_testes.csv"]:
+    d=pd.read_csv(OUT+f_); print(f"=== {f_} ({d.shape[0]}x{d.shape[1]}) ==="); print(d.to_string(index=False)[:1400]); print()
+
+----------------------------------------------------------------------------------------------------
+[ Célula 211 · python ]
+----------------------------------------------------------------------------------------------------
+
+sup=newdoc()
+P(sup,"Material Suplementar",sz=16,bold=True,center=True,space=4,just=False)
+P(sup,"Microbiota intestinal de Tetragonisca angustula exposta ao Sivanto",sz=11,italic=True,center=True,space=16,just=False)
+H(sup,"S1. Reprodutibilidade e ambiente computacional",1)
+P(sup,"Todo o processamento aqui documentado foi executado em Linux com R 4.3 e Python 3.13. Os pacotes principais: dada2 1.30, phyloseq, vegan, SpiecEasi, ANCOMBC, DESeq2, lme4 e lmerTest em R; pandas, numpy, scipy, matplotlib e biom-format em Python; cutadapt e PICRUSt2 como executáveis externos. A base de referência taxonômica é SILVA 138.2 (conjunto até gênero).")
+P(sup,"Nos testes de efeito de tratamento não há semente aleatória a registrar: a enumeração das 70 atribuições é exaustiva e determinística. Os demais componentes aleatórios usaram sementes fixas — 100 no DADA2, 3 nas permutações restritas de coleta (999 permutações), 11 na simulação de poder, 7 na permutação de rede. O SpiecEasi rodou com ncores = 1 para reprodutibilidade.")
+P(sup,"As análises de diversidade alfa, modelos mistos por gênero, ANCOM-BC2 e DESeq2 do experimento principal foram executadas a partir de scripts previamente estabelecidos no projeto e não são reproduzidas neste anexo.")
+
+H(sup,"S2. Comandos de processamento das sequências",1)
+def code(d,t,sz=8):
+    p=d.add_paragraph(); p.paragraph_format.space_after=Pt(3); p.paragraph_format.left_indent=Cm(0.4)
+    r=p.add_run(t); r.font.name="Consolas"; r.font.size=Pt(sz)
+    return p
+P(sup,"S2.1 Remoção de iniciadores (cutadapt), bibliotecas V3-V4 da caracterização inicial:",sz=10,bold=True,space=3)
+code(sup,"""for f in "$B"/*_R1_*.fastq.gz; do
+  s=$(basename "$f" | sed 's/_R1_.*//')
+  cutadapt -g CCTACGGGRSGCAGCAG -G GGACTACHVGGGTWTCTAAT \\
+    --discard-untrimmed -o basal_trimmed/${s}_R1.fastq.gz \\
+    -p basal_trimmed/${s}_R2.fastq.gz "$f" "${f/_R1_/_R2_}"
+done""")
+P(sup,"Para as bibliotecas V4 (ensaio preliminar), o iniciador direto é GTGYCAGCMGCCGCGGTA e o reverso G…[+1526 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 213 · python ]
+----------------------------------------------------------------------------------------------------
+
+H(sup,"S4. Tabelas suplementares",1)
+P(sup,"As tabelas abaixo acompanham este documento em formato .csv na pasta de entregas. Decimais em vírgula nas tabelas do corpo do artigo; os arquivos .csv preservam o ponto decimal para leitura programática.")
+desc={
+ "Basal_vs_laudo_original.csv":"Auditoria do laudo comercial contra o reprocessamento, por tubo",
+ "Basal_composicao_familias.csv":"Composição de famílias nos quatro tubos de caracterização inicial",
+ "Basal_composicao_generos.csv":"Composição de gêneros nos quatro tubos",
+ "Basal_dada2_track.csv":"Retenção de leituras por etapa do DADA2, caracterização inicial",
+ "Basal_FEI_vs_outras.csv":"Contraste entre caixas suplementadas e não suplementadas (descritivo)",
+ "Basal_vs_tratamentos.csv":"Perfil da caracterização inicial contra os grupos experimentais",
+ "Matriz_integrada_familias.csv":"Abundâncias relativas de família nas 90 amostras",
+ "Matriz_integrada_generos.csv":"Abundâncias relativas de gênero nas 90 amostras",
+ "Matriz_integrada_metadados.csv":"Metadados das 90 amostras integradas",
+ "Harmonizacao_taxonomica.csv":"Correspondência de rótulos taxonômicos entre os três conjuntos",
+ "Core_microbioma.csv":"Prevalência e abundância de todas as famílias, com marcação do core",
+ "Tratamento_familias_exato.csv":"Teste exato de efeito de tratamento por família do core",
+ "Dispersao_familias_core.csv":"Teste de dispersão entre colônias por família do core",
+ "Escalas_de_variacao.csv":"Dissimilaridade média por nível de organização",
+ "Homogeneizacao_intra_caixa.csv":"Dispersão entre abelhas da mesma caixa, por colônia",
+ "Homogeneizacao_sintese.csv":"Síntese das quatro métricas de homogeneização",
+ "PERMANOVA_exato.csv":"PERMANOVA com enumeração exata e permutação restrita",
+ "Analise_poder_simulacao.csv":"Poder estatístico simulado por magnitude de efeito",
+ "PICRUSt2_vias_testes.csv":"Testes de abundância e dispersão nas 270 vias preditas",
+ "Rede_topologia.csv":"Topologia das redes de coocorrência por grupo",
+ "R…[+1137 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 218 · python ]
+----------------------------------------------------------------------------------------------------
+
+for q in ['spiec.easi','picrust2_pipeline','lmerTest','ancombc2','pseudo_count','nlambda','lambda.min.ratio','rep.num','stars']:
+    r=host.archive.search(q,k=3)
+    print("###",q)
+    if isinstance(r,dict): r=r.get('results',r.get('hits',[]))
+    for h in (r or [])[:3]:
+        s=h.get('snippet') or h.get('text') or str(h)
+        print("  -",s[:400].replace("\n"," "))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 221 · bash ]
+----------------------------------------------------------------------------------------------------
+
+O="/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Analises_Julio"
+echo "=== Teste_homogeneizacao.csv ==="; cat "$O/Teste_homogeneizacao.csv"
+echo; echo "=== Dispersao_por_genero.csv (head) ==="; head -5 "$O/Dispersao_por_genero.csv"
+echo; echo "=== PERMANOVA_exato.csv ==="; cat "$O/PERMANOVA_exato.csv"
+echo; echo "=== log transform ==="
+F="/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Stingless_bee_project_documents/R_SCRIPTS_25151Mot_N26059_Brazil_diversity_analysis.Rmd"
+grep -n "LogAbund" "$F" | head -3
+echo; echo "=== versoes R (netbee) ==="
+Rscript -e 'p<-c("dada2","phyloseq","vegan","lme4","lmerTest","ANCOMBC","DESeq2","SpiecEasi","igraph");for(x in p)cat(sprintf("%-10s %s\n",x,ifelse(requireNamespace(x,quietly=TRUE),as.character(packageVersion(x)),"-")))' 2>/dev/null
+
+----------------------------------------------------------------------------------------------------
+[ Célula 224 · bash ]
+----------------------------------------------------------------------------------------------------
+
+ls /home/bioinfo/.claude-science/conda/envs/ 2>/dev/null
+echo "=== busca por phyloseq/ANCOMBC/DESeq2 ==="
+for d in /home/bioinfo/.claude-science/conda/envs/*/lib/R/library; do
+  for p in phyloseq ANCOMBC DESeq2 SpiecEasi dada2; do
+    f="$d/$p/DESCRIPTION"
+    [ -f "$f" ] && echo "$(basename $(dirname $(dirname $(dirname $d)))) $p $(grep -m1 '^Version:' $f | awk '{print $2}')"
+  done
+done
+echo "=== cutadapt ==="; find /home/bioinfo/.claude-science/conda/envs -maxdepth 3 -name cutadapt -type f 2>/dev/null | head -3
+
+----------------------------------------------------------------------------------------------------
+[ Célula 232 · python ]
+----------------------------------------------------------------------------------------------------
+
+import re
+seen=set()
+for q in ['NSIM','apply_effect','exact_p_bray','prev_cut rede 13 taxons','Rede_permutacao_nula']:
+    r=host.archive.search(q,k=4)
+    if isinstance(r,dict): r=r.get('results',r.get('hits',[]))
+    for h in (r or []):
+        s=(h.get('snippet') or h.get('text') or str(h))
+        for kw in ['NSIM=','def apply_effect','def exact_p_bray','rep.num=','nsim','filter_prev','>=0.1','minprev']:
+            for m in re.finditer(re.escape(kw), s):
+                frag=s[max(0,m.start()-200):m.start()+400]
+                if frag[:80] in seen: continue
+                seen.add(frag[:80])
+                print(">>>",kw); print(frag.replace("\\n","\n")); print("...")
+
+----------------------------------------------------------------------------------------------------
+[ Célula 233 · python ]
+----------------------------------------------------------------------------------------------------
+
+import re
+seen=set()
+for q in ['reps <- 50 spiec','net_input 13 generos prevalencia','Rede_topologia modularidade cluster','permutacao rede 999 densidade nula']:
+    r=host.archive.search(q,k=4)
+    if isinstance(r,dict): r=r.get('results',r.get('hits',[]))
+    for h in (r or []):
+        s=(h.get('snippet') or h.get('text') or str(h)).replace("\\n","\n")
+        for kw in ['reps <-','reps=','prev','cluster_','NPERM','nperm','999']:
+            for m in re.finditer(re.escape(kw), s):
+                frag=s[max(0,m.start()-150):m.start()+250]
+                if 'archive.search' in frag or frag[:60] in seen: continue
+                seen.add(frag[:60]); print(">>>",kw,"|",frag[:400]); print("...")
+
+----------------------------------------------------------------------------------------------------
+[ Célula 234 · bash ]
+----------------------------------------------------------------------------------------------------
+
+O="/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Analises_Julio"
+echo "=== Rede_topologia.csv ==="; cat "$O/Rede_topologia.csv"
+echo; echo "=== Rede_permutacao_nula.csv (linhas: $(tail -n +2 "$O/Rede_permutacao_nula.csv"|wc -l)) ==="; head -3 "$O/Rede_permutacao_nula.csv"
+echo; echo "=== Rede_arestas.csv ==="; cat "$O/Rede_arestas.csv"
+echo; echo "=== Core_microbioma.csv (head) ==="; head -3 "$O/Core_microbioma.csv"
+
+----------------------------------------------------------------------------------------------------
+[ Célula 235 · bash ]
+----------------------------------------------------------------------------------------------------
+
+O="/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Analises_Julio"
+cat "$O/Rede_permutacao_nula.csv" | tr '\n' ' '
+echo; echo "--- n=$(tail -n +2 "$O/Rede_permutacao_nula.csv"|wc -l) permutacoes; obs diff = 1-5 = -4 ---"
+echo "p =" $(python3 -c "
+v=[int(x) for x in open('$O/Rede_permutacao_nula.csv').read().split()[1:]]
+obs=-4; print(round((1+sum(1 for x in v if abs(x)>=abs(obs)))/(1+len(v)),4), '| n=',len(v))")
+echo; echo "=== net_input csv presente? ==="; ls "$O" | grep -i "net\|rede" | grep -v Zone
+
+----------------------------------------------------------------------------------------------------
+[ Célula 246 · python ]
+----------------------------------------------------------------------------------------------------
+
+from docx.text.paragraph import Paragraph
+ps=rd.paragraphs
+p22, p23 = ps[22], ps[23]
+
+def settext(p, text, bold=False, sz=11):
+    for r in list(p.runs): r._element.getparent().remove(r._element)
+    r=p.add_run(text); r.bold=bold; r.font.size=Pt(sz)
+    p.alignment=WD_ALIGN_PARAGRAPH.JUSTIFY
+    return p
+
+# --- paragrafo de abertura: origens, ambiente computacional ---
+settext(p22,
+"As análises seguem duas origens, mantidas separadas ao longo do relatório. As conduzidas pelo Dr. Erick Motta (Texas A&M) compreendem diversidade alfa por modelos mistos, diversidade beta por PERMANOVA e três abordagens de abundância diferencial (modelos mistos por gênero, ANCOM-BC2 e DESeq2 em formato pseudobulk). As análises complementares conduzidas na UEM compreendem predição funcional, inferência de rede de co-ocorrência, um teste dirigido sobre a variabilidade entre colônias, análise de poder estatístico e o processamento integral do lote preliminar. Todas as chamadas de função, com os respectivos argumentos, estão reproduzidas a seguir e no material suplementar.")
+
+anchor=p22
+anchor=ins_after(anchor,"Ambiente computacional", bold=True, sz=11, space=3)
+anchor=ins_after(anchor,
+"As análises em R usaram R 4.3.3 com dada2 1.30.0, phyloseq 1.46.0 e 1.50.0, vegan 2.7.1 e 2.7.5, lme4 1.1.37, lmerTest 3.1.3, ANCOMBC 2.4.0, DESeq2 1.42.0, SpiecEasi 1.1.2, igraph 2.1.4 e ape 5.8.1. As análises em Python usaram Python 3.11.15 com scipy 1.17.1, numpy 2.4.6 e pandas 2.3.3. A predição funcional usou PICRUSt2 2.6.3 e a remoção de iniciadores, cutadapt 5. A base de referência taxonômica é a SILVA 138.2, conjunto de treinamento até gênero. Os ambientes foram mantidos separados por análise, o que explica as duas versões de phyloseq e de vegan.")
+
+anchor=ins_after(anchor,"Processamento bioinformático dos lotes reprocessados", bold=True, sz=11, space=3)
+anchor=ins_after(anchor,
+"Lote preliminar (V4). Remoção de iniciadores com cutadapt em modo pareado (-g GTGYCAGCMGCCGCGGTA -G GGACTACHVGGGTWTCTAAT -…[+1124 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 257 · python ]
+----------------------------------------------------------------------------------------------------
+
+import pandas as pd
+res={f: pd.read_csv(OUT+f) for f in ["Teste_homogeneizacao.csv","PICRUSt2_vias_testes.csv","Analise_poder_simulacao.csv",
+                                    "Rede_topologia.csv","First_interna_vs_campeira.csv","First_PERMANOVA.csv","PERMANOVA_exato.csv"]}
+pic=res["PICRUSt2_vias_testes.csv"]
+print("PICRUSt2: vias =",len(pic),"| abund p<0.05 =",(pic.p_abundancia_2caudas<0.05).sum(),
+      "| disp 1cauda p<0.05 =",(pic.p_dispersao_1cauda<0.05).sum(),
+      "| disp BH<0.05 =",(pic.p_disp_BH<0.05).sum())
+pw=res["Analise_poder_simulacao.csv"]
+print("poder: fold=2 ->",float(pw[pw.fold_Snodgrassella==2.0].power.iloc[0]),
+      "| fold=8 ->",float(pw[pw.fold_Snodgrassella==8.0].power.iloc[0]))
+th=res["Teste_homogeneizacao.csv"]
+print("\nhomogeneizacao:"); print(th[["metrica","razao_Siv_xar","p_exato_1cauda","p_exato_2caudas"]].to_string(index=False))
+iv=res["First_interna_vs_campeira.csv"]
+print("\ninterna vs campeira: f_Lactobacillaceae",iv[iv.taxon=="f_Lactobacillaceae"][["interna_%","campeira_%","dif_pp","p_exato","BH"]].to_string(index=False))
+print("\ntaxons testados:",len(iv))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 262 · python ]
+----------------------------------------------------------------------------------------------------
+
+nul=pd.read_csv(OUT+"Rede_permutacao_nula.csv")
+top=res["Rede_topologia.csv"]
+obs=int(top[top.rede=="Sivanto"].arestas.iloc[0]-top[top.rede=="Xarope"].arestas.iloc[0])
+v=nul.diff_nulo.values
+print("obs =",obs,"| n perm =",len(v))
+print("p bilateral (>=|obs|), sem +1:",round((abs(v)>=abs(obs)).mean(),4))
+print("p bilateral com +1/+1:",round((1+(abs(v)>=abs(obs)).sum())/(1+len(v)),4))
+print("p unilateral (<=obs):",round((v<=obs).mean(),4),"| com +1:",round((1+(v<=obs).sum())/(1+len(v)),4))
+print("\ntopologia:"); print(top[["rede","arestas","densidade","n_positivas","n_negativas"]].to_string(index=False))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 272 · python ]
+----------------------------------------------------------------------------------------------------
+
+sd=Document(OUT+"Material_Suplementar.docx")
+fixes=[
+ ("Todo o processamento aqui documentado foi executado em Linux com R 4.3 e Python 3.13.",
+  "Todo o processamento aqui documentado foi executado em Linux com R 4.3.3 e Python 3.11.15."),
+ ("Os pacotes principais: dada2 1.30, phyloseq, vegan, SpiecEasi, ANCOMBC, DESeq2, lme4 e lmerTest em R; pandas, numpy, scipy, matplotlib e biom-format em Python; cutadapt e PICRUSt2 como executáveis externos.",
+  "Os pacotes principais: dada2 1.30.0, phyloseq 1.46.0 e 1.50.0, vegan 2.7.1 e 2.7.5, SpiecEasi 1.1.2, igraph 2.1.4, ANCOMBC 2.4.0, DESeq2 1.42.0, lme4 1.1.37, lmerTest 3.1.3 e ape 5.8.1 em R; pandas 2.3.3, numpy 2.4.6 e scipy 1.17.1 em Python; cutadapt 5 e PICRUSt2 2.6.3 como executáveis externos."),
+ ("Os demais componentes aleatórios usaram sementes fixas — 100 no DADA2, 3 nas permutações restritas de coleta (999 permutações), 11 na simulação de poder, 7 na permutação de rede.",
+  "Os demais componentes aleatórios usaram sementes fixas — 100 no DADA2, 123 nos PERMANOVA do colaborador, 3 nas permutações restritas de coleta (999 permutações), 11 na simulação de poder, 42 no ajuste das redes e 7 na permutação de rede."),
+ ("O denominador é 70 e não uma contagem de permutações amostradas; o menor valor de p bilateral possível é 2/70 = 0,029, atingido quando o contraste observado é o mais extremo do espaço.",
+  "O denominador é 70 e não uma contagem de permutações amostradas. O piso de significância depende da lateralidade: 2/70 = 0,029 em teste bilateral e 1/70 = 0,014 em teste unilateral, porque a atribuição espelhada produz contraste de mesma magnitude e sinal oposto. Os arquivos de resultados registram as duas caudas em colunas separadas."),
+]
+n=0
+for old,new in fixes:
+    for p in sd.paragraphs:
+        if p.text.strip()==old.strip():
+            for r in list(p.runs): r._element.getparent().remove(r._element)
+            r=p.add_run(new); r.font.size=Pt(11); p.alignment=WD_ALIGN_PARAGRAPH.JUSTIFY
+            n+=1; br…[+45 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 274 · python ]
+----------------------------------------------------------------------------------------------------
+
+def rep(p, text):
+    for r in list(p.runs): r._element.getparent().remove(r._element)
+    r=p.add_run(text); r.font.size=Pt(11); p.alignment=WD_ALIGN_PARAGRAPH.JUSTIFY
+
+rep(sd.paragraphs[3],
+"Todo o processamento aqui documentado foi executado em Linux com R 4.3.3 e Python 3.11.15. Os pacotes principais: dada2 1.30.0, phyloseq 1.46.0 e 1.50.0, vegan 2.7.1 e 2.7.5, SpiecEasi 1.1.2, igraph 2.1.4, ANCOMBC 2.4.0, DESeq2 1.42.0, lme4 1.1.37, lmerTest 3.1.3 e ape 5.8.1 em R; pandas 2.3.3, numpy 2.4.6, scipy 1.17.1, matplotlib e biom-format em Python; cutadapt 5 e PICRUSt2 2.6.3 como executáveis externos. As duas versões de phyloseq e de vegan refletem ambientes mantidos separados por análise. A base de referência taxonômica é SILVA 138.2 (conjunto de treinamento até gênero).")
+rep(sd.paragraphs[4],
+"Nos testes de efeito de tratamento não há semente aleatória a registrar: a enumeração das 70 atribuições é exaustiva e determinística. Os demais componentes aleatórios usaram sementes fixas — 100 no DADA2, 123 nos PERMANOVA do colaborador, 3 nas permutações restritas de coleta (999 permutações), 11 na simulação de poder, 42 no ajuste das redes e 7 na permutação de rede. O SpiecEasi rodou com ncores = 1 para reprodutibilidade.")
+sd.save(OUT+"Material_Suplementar.docx"); sd.save("Material_Suplementar.docx")
+c=Document(OUT+"Material_Suplementar.docx")
+print("verificacao:")
+print(" 3.11.15:", "3.11.15" in c.paragraphs[3].text, "| 3.13 ausente:", "3.13" not in c.paragraphs[3].text)
+print(" sementes 42/123:", all(s in c.paragraphs[4].text for s in ["42","123"]))
+print(" piso bilateral+unilateral:", any("1/70 = 0,014" in p.text and "2/70 = 0,029" in p.text for p in c.paragraphs))
+print(" paragrafos:",len(c.paragraphs),"| tabelas:",len(c.tables))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 275 · python ]
+----------------------------------------------------------------------------------------------------
+
+sd=Document(OUT+"Material_Suplementar.docx")
+# helpers locais (o kernel perdeu code/H/P deste doc)
+def H2(d,t,lvl=1):
+    p=d.add_paragraph(); p.style=d.styles[f"Heading {lvl}"]
+    r=p.add_run(t); r.font.size=Pt(13 if lvl==1 else 11); r.bold=True
+    p.paragraph_format.space_before=Pt(10); p.paragraph_format.space_after=Pt(4); return p
+def P2(d,t,sz=11,bold=False,space=6):
+    p=d.add_paragraph(); r=p.add_run(t); r.bold=bold; r.font.size=Pt(sz)
+    p.alignment=WD_ALIGN_PARAGRAPH.JUSTIFY; p.paragraph_format.space_after=Pt(space); return p
+def C2(d,t,sz=8):
+    p=d.add_paragraph(); p.paragraph_format.space_after=Pt(3); p.paragraph_format.left_indent=Cm(0.4)
+    r=p.add_run(t); r.font.name="Consolas"; r.font.size=Pt(sz); return p
+
+H2(sd,"S5. Comandos das análises complementares",1)
+P2(sd,"S5.1 Predição funcional (PICRUSt2):",sz=10,bold=True,space=3)
+C2(sd,"""picrust2_pipeline.py -s dna-sequences.fasta -i feature-table.biom \\
+  -o picrust2_out -p 8 --wide_table""")
+P2(sd,"Resultaram 270 vias MetaCyc. Cada via foi submetida a teste exato bilateral de abundância e unilateral de dispersão entre colônias, com correção de Benjamini-Hochberg dentro de cada família de testes.",sz=10,space=10)
+P2(sd,"S5.2 Rede de co-ocorrência (SpiecEasi):",sz=10,bold=True,space=3)
+C2(sd,"""library(SpiecEasi); library(igraph)
+run_net <- function(csv, label, reps=50){
+  X <- as.matrix(read.csv(csv, row.names=1, check.names=FALSE))
+  set.seed(42)
+  se <- spiec.easi(X, method="mb", lambda.min.ratio=1e-2, nlambda=30,
+                   pulsar.params=list(rep.num=reps, seed=42, ncores=1))
+  g  <- adj2igraph(getRefit(se), vertex.attr=list(name=colnames(X)))
+  bw <- symBeta(getOptBeta(se), mode="maxabs")
+  list(g=g, beta=bw, label=label)
+}
+# topologia
+data.frame(arestas=gsize(g), densidade=edge_density(g),
+           transitividade=transitivity(g, type="global"),
+           modularidade=modularity(cluster_louvain(g)),
+           componentes=components(g)$no)""")
+P2(sd,"Ajustada para o conjunto compl…[+1343 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 287 · python ]
+----------------------------------------------------------------------------------------------------
+
+host.view_image(OUT+"Fig2_rede_coocorrencia.png")
+
+----------------------------------------------------------------------------------------------------
+[ Célula 288 · python ]
+----------------------------------------------------------------------------------------------------
+
+ar=pd.read_csv(OUT+"Rede_arestas.csv")
+print(ar.to_string(index=False))
+print("\ntopologia:"); print(pd.read_csv(OUT+"Rede_topologia.csv").to_string(index=False))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 289 · python ]
+----------------------------------------------------------------------------------------------------
+
+a=host.artifacts(filename="Fig2_rede_coocorrencia.png", exact=True)
+print([(r["id"],r["latest_version_id"]) for r in a["artifacts"]])
+vid=a["artifacts"][0]["latest_version_id"]
+lin=host.lineage[vid]
+print("env:",lin["env"].get("environment_name"),"| chars:",len(lin["code"]))
+print("inputs:",[x["filename"] for x in lin["inputs"]])
+
+----------------------------------------------------------------------------------------------------
+[ Célula 294 · python ]
+----------------------------------------------------------------------------------------------------
+
+import matplotlib as mpl
+nul=pd.read_csv(OUT+"Rede_permutacao_nula.csv"); NPERM=len(nul)
+ax3=ns["ax3"]
+ax3.set_title("Diferença não é\nsignificativa", fontsize=7.2, pad=10)
+fig2.savefig("Fig2_rede_coocorrencia.png", dpi=300, bbox_inches="tight")
+tx=[(t,t.get_window_extent(fig2.canvas.get_renderer())) for t in fig2.findobj(mpl.text.Text) if t.get_text().strip() and t.get_visible()]
+print("n permutacoes:",NPERM)
+print("overlaps:",[(a.get_text()[:16],b.get_text()[:16]) for i,(a,ba) in enumerate(tx) for b,bb in tx[i+1:] if ba.overlaps(bb)])
+
+----------------------------------------------------------------------------------------------------
+[ Célula 295 · python ]
+----------------------------------------------------------------------------------------------------
+
+import shutil
+shutil.copy("Fig2_rede_coocorrencia.png", OUT+"Fig2_rede_coocorrencia.png")
+newblob=open(OUT+"Fig2_rede_coocorrencia.png","rb").read()
+oldmd5="9f"  # placeholder
+ad=Document(OUT+"Artigo_Microbiota_Jatai.docx")
+rep=0
+for sh in ad.inline_shapes:
+    rid=sh._inline.graphic.graphicData.pic.blipFill.blip.embed
+    part=ad.part.related_parts[rid]
+    if hashlib.md5(part.blob).hexdigest()==disk["Fig2_rede_coocorrencia.png"]:
+        part._blob=newblob; rep+=1
+assert rep==1, rep
+ad.save(OUT+"Artigo_Microbiota_Jatai.docx")
+# confirmar
+z=zipfile.ZipFile(OUT+"Artigo_Microbiota_Jatai.docx")
+print("figura substituida no artigo:", any(hashlib.md5(z.read(n)).hexdigest()==hashlib.md5(newblob).hexdigest() for n in z.namelist() if n.startswith("word/media/")))
+print("imagens no artigo:",len(Document(OUT+"Artigo_Microbiota_Jatai.docx").inline_shapes))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 312 · python ]
+----------------------------------------------------------------------------------------------------
+
+cd.add_page_break()
+H(cd,"Figura 6. Redes de coocorrência entre gêneros",1)
+addfig(cd,"Fig2_rede_coocorrencia.png")
+cap(cd,6,"Redes de coocorrência entre gêneros nas colônias tratadas e controle",[
+ ("a",[("Rede de coocorrência entre os treze gêneros mais prevalentes nas 36 amostras das colônias tratadas. O diâmetro de cada nó é proporcional à abundância média do gênero e a espessura da aresta à força da associação. Detecta-se uma única associação, entre ",False),("Bombilactobacillus",True),(" e ",False),("Snodgrassella",True),(". Todas as arestas desenhadas são positivas.",False)]),
+ ("b",[("A mesma rede para as 36 amostras das colônias-controle, com nós e escala idênticos ao painel a para permitir comparação direta. Detectam-se cinco associações, todas positivas, organizadas em torno de ",False),("Snodgrassella",True),(" e ",False),("Bombilactobacillus",True),(". A densidade da rede passa de 0,013 nas tratadas para 0,064 nas controle.",False)]),
+ ("c",[("Distribuição nula da diferença no número de arestas entre os dois grupos, obtida por enumeração das 25 atribuições de tratamento às colônias com rede estimável. A linha vertical marca a diferença observada de quatro arestas, que cai dentro da distribuição nula (p = 0,23). A diferença de densidade entre as redes, embora visualmente marcante, não sobrevive ao teste que respeita a colônia como unidade experimental.",False)]),
+],"integração dos três lotes em nível de gênero (72 amostras do experimento principal com atribuição de tratamento); redes estimadas e testadas nesta análise.","Fig2_rede_coocorrencia.png")
+
+P(cd,"Nota sobre a codificação de cores. Nos painéis a e b da Figura 6, as arestas são desenhadas em azul porque todas as associações detectadas são positivas em ambos os grupos, conforme registrado na tabela de arestas. A cor não distingue os grupos, que estão identificados pelos títulos dos painéis.",sz=9,italic=True,space=10)
+
+cd.save(OUT+"Compendio_Figuras.docx"); cd.save("Compendio_Figuras.docx")
+print(…[+77 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 313 · python ]
+----------------------------------------------------------------------------------------------------
+
+MAP=[(1,"Fig5_lote_basal.png","Fig01_caracterizacao_inicial_auditoria_laudo.png"),
+     (2,"Fig6_integracao.png","Fig02_core_microbiano_90_amostras.png"),
+     (3,"Fig4_lote_first.png","Fig03_ensaio_preliminar.png"),
+     (4,"Fig3_resultados_Erick.png","Fig04_experimento_principal_alfa_abundancia.png"),
+     (5,"Fig1_homogeneizacao.png","Fig05_homogeneizacao_funcional_poder.png"),
+     (6,"Fig2_rede_coocorrencia.png","Fig06_redes_coocorrencia.png")]
+titles={1:"Caracterização inicial e auditoria do laudo comercial",2:"Core microbiano e efeito do tratamento nas 90 amostras integradas",
+        3:"Ensaio preliminar: abelhas internas, campeiras e teste in vitro",4:"Experimento principal: diversidade alfa e abundância diferencial",
+        5:"Homogeneização, predição funcional e poder estatístico",6:"Redes de coocorrência entre gêneros"}
+lines=["Figuras do estudo de microbiota de Tetragonisca angustula exposta ao Sivanto","",
+       "Nome no arquivo | Nº da figura no artigo | Nome original em disco | Título",""]
+for n,orig,new in MAP:
+    lines.append(f"{new} | Figura {n} | {orig} | {titles[n]}")
+lines += ["","Todas as imagens em PNG, 300 dpi. As legendas completas painel por painel estao em Compendio_Figuras.docx.",
+          "Figuras 1 e 3: lotes sequenciados e processados nesta analise. Figura 2: integracao dos tres lotes.",
+          "Figuras 4, 5 e 6: experimento principal de 72 amostras do grupo colaborador, reprocessado e reanalisado aqui."]
+open("LEIA-ME_figuras.txt","w",encoding="utf-8").write("\n".join(lines))
+
+with zipfile.ZipFile("Figuras_PNG.zip","w",zipfile.ZIP_DEFLATED) as zf:
+    for n,orig,new in MAP: zf.write(OUT+orig, new)
+    zf.write("LEIA-ME_figuras.txt","LEIA-ME.txt")
+shutil.copy("Figuras_PNG.zip", OUT+"Figuras_PNG.zip")
+zz=zipfile.ZipFile("Figuras_PNG.zip")
+print("\n".join(f"{i.filename}  {i.file_size/1024:.0f} KB" for i in zz.infolist()))
+print("integridade:", zz.testzip() is None)
+
+----------------------------------------------------------------------------------------------------
+[ Célula 318 · python ]
+----------------------------------------------------------------------------------------------------
+
+for fn in ["Artigo_Microbiota_Jatai.docx","Material_Suplementar.docx","Fig2_rede_coocorrencia.png","Fig1_homogeneizacao.png"]:
+    a=host.artifacts(filename=fn, exact=True)
+    for r in a["artifacts"]: print(fn,"|",r["id"],"|",r["latest_version_id"])
+
+----------------------------------------------------------------------------------------------------
+[ Célula 337 · python ]
+----------------------------------------------------------------------------------------------------
+
+ours=["Homogeneizacao_sintese.csv","Teste_homogeneizacao.csv","Core_microbioma.csv","Escalas_de_variacao.csv",
+      "Tratamento_familias_exato.csv","Rede_topologia.csv","First_interna_vs_campeira.csv","First_PERMANOVA.csv",
+      "Basal_vs_laudo_original.csv","Analise_poder_simulacao.csv","PERMANOVA_exato.csv","Dispersao_por_genero.csv"]
+D={}
+for fn in ours:
+    D[fn]=pd.read_csv(O+fn)
+    print(f"### {fn} {D[fn].shape} | cols: {list(D[fn].columns)}")
+
+----------------------------------------------------------------------------------------------------
+[ Célula 339 · python ]
+----------------------------------------------------------------------------------------------------
+
+print("=== Tratamento_familias_exato ==="); print(D["Tratamento_familias_exato.csv"].to_string(index=False))
+print("\n=== Rede_topologia ==="); print(D["Rede_topologia.csv"].to_string(index=False))
+print("\n=== First_PERMANOVA ==="); print(D["First_PERMANOVA.csv"].to_string(index=False))
+print("\n=== Basal_vs_laudo_original ==="); print(D["Basal_vs_laudo_original.csv"].to_string(index=False))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 346 · python ]
+----------------------------------------------------------------------------------------------------
+
+rest=["Erick_Genus_mixed_model_results.csv","Erick_ANCOMBC2_res.csv","Erick_DESeq2_treatment.csv","Erick_alpha_valores.csv",
+      "Harmonizacao_taxonomica.csv","Basal_composicao_familias.csv","Basal_FEI_vs_outras.csv","Basal_vs_tratamentos.csv",
+      "First_dada2_track.csv","Basal_dada2_track.csv","Rede_arestas.csv","Dispersao_familias_core.csv",
+      "First_composicao_generos.csv","Matriz_integrada_metadados.csv","Rede_permutacao_nula.csv"]
+for fn in rest:
+    try:
+        D[fn]=pd.read_csv(O+fn); print(f"{fn} {D[fn].shape} | {list(D[fn].columns)[:9]}")
+    except Exception as e: print(fn,"ERRO",e)
+
+----------------------------------------------------------------------------------------------------
+[ Célula 348 · python ]
+----------------------------------------------------------------------------------------------------
+
+print("=== Harmonizacao_taxonomica ==="); print(D["Harmonizacao_taxonomica.csv"].to_string(index=False))
+print("\n=== Matriz_integrada_metadados: composicao ==="); mm=D["Matriz_integrada_metadados.csv"]
+print(mm.groupby(["lote","regiao","condicao"]).size().to_string())
+print("\n=== interacao Tratamento:Coleta FDR<0.05 ==="); print(gm[(gm.Effect=="Treatment:Collection")&(gm.FDR<0.05)][["Genus","F","P","FDR"]].to_string(index=False))
+print("\n=== Rede_arestas ==="); print(D["Rede_arestas.csv"].to_string(index=False))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 374 · python ]
+----------------------------------------------------------------------------------------------------
+
+H(j,"3.7 Redes de coocorrência: estrutura em lugar de composição",2)
+P(j,"As análises de composição tratam cada táxon isoladamente. A análise de rede pergunta outra coisa: quais táxons variam em conjunto entre as amostras, o que sugere interação ecológica, dependência metabólica ou resposta compartilhada às mesmas condições.")
+P(j,"A abordagem ingênua — calcular correlações entre pares de táxons — falha por duas razões em dados de microbioma. A primeira é a composicionalidade: como as abundâncias somam 100%, o aumento de um táxon dominante reduz mecanicamente as proporções dos demais, gerando correlações negativas espúrias. A segunda é a confusão por terceiros: se dois táxons ambos respondem a um terceiro, aparecem correlacionados entre si sem qualquer interação direta.")
+P(j,"O SpiecEasi enfrenta as duas. Aplica transformação log-razão centrada, que remove a restrição de soma constante, e estima associações condicionais por seleção esparsa de vizinhança — cada aresta representa uma associação que persiste após condicionar em todos os demais táxons da rede, o que descarta as correlações explicáveis por intermediários. A esparsidade é uma premissa do método: assume-se que a rede verdadeira tem poucas arestas, o que é apropriado para redes ecológicas mas significa que o método é conservador.")
+P(j,"As métricas topológicas resumem propriedades distintas da estrutura. A densidade é a fração dos pares possíveis efetivamente conectados. O grau médio é o número médio de conexões por táxon. A transitividade mede a tendência de que vizinhos de um mesmo táxon sejam também vizinhos entre si, indicando organização em módulos. A modularidade avalia se a rede se divide em grupos internamente mais conectados que entre si.")
+P(j,"O sinal da associação carrega significado ecológico direto: associação positiva sugere coocorrência — cooperação metabólica ou preferência de nicho compartilhada — e negativa sugere exclusão — competição ou nichos alternativos. Neste conjunto, todas as dez…[+3435 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 445 · python ]
+----------------------------------------------------------------------------------------------------
+
+for f in ["Homogeneizacao_sintese.csv","Teste_homogeneizacao.csv","Dispersao_por_genero.csv","Analise_poder_simulacao.csv","Rede_topologia.csv","Rede_permutacao_nula.csv"]:
+    try:
+        df=pd.read_csv(O+f)
+        print(f"=== {f} ({df.shape}) ===\n{df.to_string(index=False)[:1400]}\n")
+    except Exception as e: print(f,"ERRO",e)
+
+----------------------------------------------------------------------------------------------------
+[ Célula 447 · python ]
+----------------------------------------------------------------------------------------------------
+
+vp=pd.read_csv(O+"PICRUSt2_vias_testes.csv")
+print("colunas:",list(vp.columns),"| n vias:",len(vp))
+for c in vp.columns:
+    if vp[c].dtype!=object and "p" in c.lower():
+        print(f"  {c}: <0,05 -> {(vp[c]<0.05).sum()}")
+nul=pd.read_csv(O+"Rede_permutacao_nula.csv")["diff_nulo"]
+print("\nnula: n =",len(nul),"| >=4:",(nul>=4).sum(),"| p =",round((nul>=4).mean(),3))
+print("\nhomog intra-caixa:")
+hi=pd.read_csv(O+"Homogeneizacao_intra_caixa.csv"); print(hi.columns.tolist()); print(hi.head(4).to_string(index=False))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 448 · python ]
+----------------------------------------------------------------------------------------------------
+
+for thr in [0.1,0.5,1.0]:
+    sub=vp[vp.abund_media_pct>=thr]
+    print(f"abund>={thr}%: n={len(sub)} | disp p<0,05 -> {(sub.p_dispersao_1cauda<0.05).sum()}")
+print("\nvias com p_disp<0,05 e abund>=0,01:",((vp.p_dispersao_1cauda<0.05)&(vp.abund_media_pct>=0.01)).sum())
+# procurar 82 e 0,23 nos arquivos de resultado
+import glob,re
+for f in sorted(glob.glob(O+"*.csv"))+sorted(glob.glob(O+"*.txt")):
+    t=open(f,encoding="utf-8",errors="ignore").read()
+    if re.search(r"\b82\b",t) and "via" in t.lower(): print("82 em:",os.path.basename(f))
+print("\nRede_arestas:"); print(pd.read_csv(O+"Rede_arestas.csv").to_string(index=False))

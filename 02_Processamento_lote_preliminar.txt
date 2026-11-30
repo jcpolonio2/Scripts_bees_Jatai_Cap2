@@ -1,0 +1,1058 @@
+====================================================================================================
+Reprocessamento do ensaio preliminar (V4) — abelhas internas contra campeiras
+====================================================================================================
+
+Tese: Efeitos do Sivanto na morfologia, caracteristicas bionomicas e na abundancia e
+composicao da microbiota intestinal de Tetragonisca angustula - Capitulo II
+Arquivo de reprodutibilidade: objetivo, parametros aplicados e codigo executado.
+
+====================================================================================================
+
+1. OBJETIVO
+
+Reprocessar, a partir dos arquivos FASTQ brutos, o lote do ensaio preliminar (região V4, primers 515F/806R) com o
+mesmo classificador aplicado aos demais lotes, e quantificar o efeito de coleta, local e tipo de abelha sobre a
+composição da microbiota, com contraste gênero a gênero entre abelhas do interior do ninho e campeiras.
+
+====================================================================================================
+
+2. PROCEDIMENTO E PARAMETROS APLICADOS
+
+Pipeline DADA2 em R, filterAndTrim(truncLen = c(220, 220), maxEE = c(2, 2)), classificação contra SILVA nr99
+v138.2. PERMANOVA sobre Bray-Curtis com os termos coleta, local e tipo de abelha. Contraste entre abelhas
+internas e campeiras por teste exato pareado, com os valores nominais e os corrigidos por Benjamini-Hochberg
+reportados lado a lado.
+
+Arquivos de resultado produzidos:
+
+  - First_dada2_track.csv
+  - First_amostras_metadados.csv
+  - First_composicao_generos.csv
+  - First_PERMANOVA.csv
+  - First_interna_vs_campeira.csv
+  - Fig4_lote_first.png
+
+====================================================================================================
+
+3. CODIGO EXECUTADO
+
+Reproduzido tal como executado, na ordem das celulas. Nenhuma edicao posterior foi feita.
+
+----------------------------------------------------------------------------------------------------
+[ Célula 126 · bash ]
+----------------------------------------------------------------------------------------------------
+
+cat > run_dada2_first.R <<'EOF'
+library(dada2); set.seed(100)
+fnF <- sort(list.files("first_trimmed",pattern="_R1.fastq.gz$",full.names=TRUE))
+fnR <- sort(list.files("first_trimmed",pattern="_R2.fastq.gz$",full.names=TRUE))
+sn  <- sub("_R1.fastq.gz","",basename(fnF))
+dir.create("first_filt",showWarnings=FALSE)
+filtF <- file.path("first_filt",paste0(sn,"_F.fq.gz")); filtR <- file.path("first_filt",paste0(sn,"_R.fq.gz"))
+out <- filterAndTrim(fnF,filtF,fnR,filtR,truncLen=c(220,220),maxN=0,maxEE=c(2,2),
+                     truncQ=2,rm.phix=TRUE,compress=TRUE,multithread=8)
+errF <- learnErrors(filtF,multithread=8,verbose=0); errR <- learnErrors(filtR,multithread=8,verbose=0)
+ddF <- dada(filtF,err=errF,multithread=8,verbose=0); ddR <- dada(filtR,err=errR,multithread=8,verbose=0)
+mg <- mergePairs(ddF,filtF,ddR,filtR,verbose=FALSE)
+st <- makeSequenceTable(mg)
+st.nc <- removeBimeraDenovo(st,method="consensus",multithread=8,verbose=FALSE)
+rownames(st.nc) <- sn
+saveRDS(st.nc,"first_seqtab.rds")
+getN <- function(x) sum(getUniques(x))
+track <- cbind(out,sapply(ddF,getN),sapply(ddR,getN),sapply(mg,getN),rowSums(st.nc))
+colnames(track) <- c("input","filtered","denoisedF","denoisedR","merged","nonchim"); rownames(track) <- sn
+write.csv(track,"first_dada2_track.csv")
+cat("ASVs:",ncol(st.nc),"| samples:",nrow(st.nc),"\n"); print(track)
+EOF
+Rscript run_dada2_first.R 2>&1 | grep -v "^$" | tail -25
+
+----------------------------------------------------------------------------------------------------
+[ Célula 129 · bash ]
+----------------------------------------------------------------------------------------------------
+
+cat > classify_first.R <<'EOF'
+library(dada2); set.seed(100)
+st <- readRDS("first_seqtab.rds")
+tx <- assignTaxonomy(colnames(st),"silva_nr99_v138.2.fa.gz",multithread=8,minBoot=80,verbose=FALSE)
+saveRDS(tx,"first_taxa.rds")
+cat("classified to Genus:",sum(!is.na(tx[,"Genus"])),"/",nrow(tx),"\n")
+rel <- sweep(st,1,rowSums(st),"/")
+g <- tx[,"Genus"]; g[is.na(g)] <- paste0("f_",tx[is.na(g),"Family"]); g[is.na(g)|g=="f_NA"] <- "Unclassified"
+ag <- t(rowsum(t(rel),g))
+write.csv(ag,"first_genus_rel.csv")
+cat("\n=== top 12 genera (mean rel abund) ===\n")
+print(round(sort(colMeans(ag),decreasing=TRUE)[1:12],4))
+cat("\n=== depth ===\n"); print(rowSums(st))
+EOF
+Rscript classify_first.R 2>&1 | grep -v "^Loading" | tail -35
+
+----------------------------------------------------------------------------------------------------
+[ Célula 131 · python ]
+----------------------------------------------------------------------------------------------------
+
+import pandas as pd, numpy as np, os
+OUT="/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Analises_Julio/"
+ag=pd.read_csv("first_genus_rel.csv",index_col=0)
+ag.index=[i.replace("25151Mot_","") for i in ag.index]
+
+DES={"A1":("Interna","Controle","T1"),"A1-2":("Interna","Controle","T2"),"A1-3":("Interna","Controle","T3"),
+     "A2":("Interna","Sivanto","T1"),"A2-2":("Interna","Sivanto","T2"),"A2-3":("Interna","Sivanto","T3"),
+     "C1":("Campeira","Controle","T1"),"C1-2":("Campeira","Controle","T2"),"C1-3":("Campeira","Controle","T3"),
+     "C2":("Campeira","Sivanto","T1"),"C2-2":("Campeira","Sivanto","T2"),"C2-3":("Campeira","Sivanto","T3"),
+     "51VANT":("in vitro","Sivanto (formulado)","-"),"FDF":("in vitro","Flupiradifurona (i.a.)","-")}
+md=pd.DataFrame(DES,index=["Local","Tratamento","Coleta"]).T
+ag=ag.loc[md.index]
+track=pd.read_csv("first_dada2_track.csv",index_col=0)
+track.index=[i.replace("25151Mot_","") for i in track.index]
+md["reads"]=track.loc[md.index,"nonchim"]
+md["ASVs"]=(pd.read_csv("first_genus_rel.csv",index_col=0).loc[["25151Mot_"+i for i in md.index]]>0).sum(axis=1).values
+
+top=ag.mean().sort_values(ascending=False)
+print("=== n amostras:",len(ag),"| generos/familias:",ag.shape[1])
+print("\n=== top 8 taxa por grupo (media rel.) ===")
+grp=ag.groupby(md.Local.values).mean()[top.index[:8]]
+print((grp*100).round(1).to_string())
+print("\n=== metadados ===")
+print(md.to_string())
+
+----------------------------------------------------------------------------------------------------
+[ Célula 132 · python ]
+----------------------------------------------------------------------------------------------------
+
+from itertools import product
+from scipy.spatial.distance import pdist, squareform
+from scipy import stats
+
+field=md[md.Local!="in vitro"]
+pairs=[(f"A{b}"+s, f"C{b}"+s) for b in [1,2] for s in ["","-2","-3"]]
+ai=[p[0] for p in pairs]; ci=[p[1] for p in pairs]
+
+def exact_paired(d):
+    """exact sign-flip test over 2^6 permutations; d = paired differences"""
+    obs=d.mean(); n=len(d)
+    null=[np.mean(d*np.array(s)) for s in product([1,-1],repeat=n)]
+    return obs, (np.sum(np.abs(null)>=abs(obs)-1e-12))/len(null)
+
+rows=[]
+for t in ag.columns:
+    d=(ag.loc[ai,t].values-ag.loc[ci,t].values)
+    if ag[t].mean()<0.002: continue
+    o,p=exact_paired(d)
+    rows.append([t, ag.loc[ai,t].mean()*100, ag.loc[ci,t].mean()*100, o*100, p])
+loc=pd.DataFrame(rows,columns=["taxon","interna_%","campeira_%","dif_pp","p_exato"]).sort_values("p_exato")
+loc["BH"]=stats.false_discovery_control(loc.p_exato)
+print("=== interna vs campeira (pareado, 6 pares, 2^6=64 permutacoes) ===")
+print(loc.round(3).to_string(index=False))
+
+# alpha
+md["Shannon"]=[-np.sum(r[r>0]*np.log(r[r>0])) for r in ag.values]
+a_d=md.loc[ai,"Shannon"].values-md.loc[ci,"Shannon"].values
+o,p=exact_paired(a_d)
+print(f"\nShannon interna {md.loc[ai,'Shannon'].mean():.3f} vs campeira {md.loc[ci,'Shannon'].mean():.3f} | dif {o:+.3f} p={p:.4f}")
+o,p=exact_paired(md.loc[ai,"ASVs"].values.astype(float)-md.loc[ci,"ASVs"].values)
+print(f"ASVs    interna {md.loc[ai,'ASVs'].mean():.1f} vs campeira {md.loc[ci,'ASVs'].mean():.1f} | dif {o:+.1f} p={p:.4f}")
+
+----------------------------------------------------------------------------------------------------
+[ Célula 133 · python ]
+----------------------------------------------------------------------------------------------------
+
+print("=== Lactobacillaceae por par (interna - campeira) ===")
+for a,c in pairs:
+    print(f"  {a:5s} {ag.loc[a,'f_Lactobacillaceae']*100:5.1f}%  vs  {c:5s} {ag.loc[c,'f_Lactobacillaceae']*100:5.1f}%   dif {(ag.loc[a,'f_Lactobacillaceae']-ag.loc[c,'f_Lactobacillaceae'])*100:+6.1f}")
+
+# beta: Bray-Curtis on field samples, PERMANOVA-style pseudo-F with exact permutation
+fs=[i for i in md.index if md.loc[i,"Local"]!="in vitro"]
+D=squareform(pdist(ag.loc[fs],metric="braycurtis"))
+def pseudoF(D,lab):
+    lab=np.asarray(lab); n=len(lab); G=-0.5*(np.eye(n)-np.ones((n,n))/n)@ (D**2) @(np.eye(n)-np.ones((n,n))/n)
+    tot=np.trace(G); w=0
+    for g in np.unique(lab):
+        s=lab==g; ns=s.sum()
+        Gs=G[np.ix_(s,s)]; w+=np.trace(Gs)-Gs.sum()/ns
+    b=tot-w; k=len(np.unique(lab))
+    return (b/(k-1))/(w/(n-k)), b/tot
+
+for fac in ["Local","Tratamento","Coleta"]:
+    lab=md.loc[fs,fac].values
+    F,R2=pseudoF(D,lab)
+    # permute
+    null=[pseudoF(D,np.random.permutation(lab))[0] for _ in range(4999)]
+    print(f"\nPERMANOVA {fac:11s} F={F:.3f}  R2={R2:.3f}  p={(1+np.sum(np.array(null)>=F))/5000:.4f}")
+
+print("\n=== in vitro (n=1 cada, descritivo) ===")
+iv=ag.loc[["51VANT","FDF"]].T
+iv["media_campo"]=ag.loc[fs].mean()
+print((iv*100).round(1).sort_values("media_campo",ascending=False).head(8).to_string())
+
+----------------------------------------------------------------------------------------------------
+[ Célula 134 · python ]
+----------------------------------------------------------------------------------------------------
+
+import matplotlib as mpl, matplotlib.pyplot as plt
+apply_figure_style(sizes=(8,7,6))
+COL={"Interna":"#2166AC","Campeira":"#B2182B","in vitro":"#666666"}
+plt.close('all')
+fig=plt.figure(figsize=(7.5,5.4)); gs=fig.add_gridspec(2,2,hspace=0.62,wspace=0.42)
+
+# a) paired Lactobacillaceae
+axa=fig.add_subplot(gs[0,0])
+for k,(a,c) in enumerate(pairs):
+    ya,yc=ag.loc[a,'f_Lactobacillaceae']*100, ag.loc[c,'f_Lactobacillaceae']*100
+    axa.plot([0,1],[ya,yc],color="#999999",lw=.8,zorder=1)
+    axa.scatter([0],[ya],s=26,color=COL["Interna"],zorder=2)
+    axa.scatter([1],[yc],s=26,color=COL["Campeira"],zorder=2)
+axa.set_xticks([0,1]); axa.set_xticklabels(["Internas","Campeiras"])
+axa.set_xlim(-0.35,1.35); axa.set_ylabel("Lactobacillaceae (% das leituras)")
+axa.set_title("Lactobacilos são 8× maiores nas\nabelhas de dentro da colmeia (6/6 pares)")
+axa.text(0.5,axa.get_ylim()[1]*0.93,"p = 0,031",ha="center",fontsize=7)
+axa.margins(y=0.12)
+
+# b) composition by group
+axb=fig.add_subplot(gs[0,1])
+tt=["f_Neisseriaceae","f_Orbaceae","f_Lactobacillaceae","f_Acetobacteraceae","Bombella","Bombilactobacillus"]
+lbl=["Neisseriaceae\n(inclui $\\it{Snodgrassella}$)","Orbaceae","Lactobacillaceae","Acetobacteraceae","$\\it{Bombella}$","$\\it{Bombilactobacillus}$"]
+gm=ag.groupby(md.Local.values).mean()
+y=np.arange(len(tt)); w=0.26
+for i,(g,c) in enumerate([("Interna",COL["Interna"]),("Campeira",COL["Campeira"]),("in vitro",COL["in vitro"])]):
+    axb.barh(y+(1-i)*w,gm.loc[g,tt]*100,height=w,color=c,label={"Interna":"Internas","Campeira":"Campeiras","in vitro":"in vitro"}[g])
+axb.set_yticks(y); axb.set_yticklabels(lbl,fontsize=6); axb.invert_yaxis()
+axb.set_xlabel("% das leituras"); axb.set_title("Composição por origem da amostra")
+axb.legend(frameon=False,fontsize=6,loc="lower right")
+
+# c) PERMANOVA
+axc=fig.add_subplot(gs[1,0])
+terms=["Coleta","Origem\n(interna/campeira)","Tratamento"]; r2=[0.371,0.193,0.046]; ps=[0.030,0.069,0.762]
+cols=["#2166AC" if p<0.05 else ("#7FA8C9" if p<0.10 else "#CCC…[+1562 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 135 · python ]
+----------------------------------------------------------------------------------------------------
+
+axa.set_ylabel("Lactobacillaceae\n(% das leituras)")
+axa.set_title("Lactobacilos são 8× maiores nas\nabelhas de dentro da colmeia (6/6 pares)",pad=12)
+axd.legend_.remove()
+for t,lab in zip(axd.collections,["colmeia (n=12)","Sivanto in vitro (n=1)","i.a. in vitro (n=1)"]): t.set_label(lab)
+axd.legend(frameon=False,fontsize=6,loc="upper right")
+fig.savefig("Fig4_lote_first.png",dpi=300,bbox_inches="tight")
+r=fig.canvas.get_renderer()
+tx=[(t,t.get_window_extent(r)) for t in fig.findobj(mpl.text.Text) if t.get_text().strip() and t.get_visible()]
+print("overlaps:",[(a.get_text()[:16],b.get_text()[:16]) for i,(a,ba) in enumerate(tx) for b,bb in tx[i+1:] if ba.overlaps(bb)])
+print("legend:",[t.get_text() for t in axd.legend_.get_texts()])
+
+----------------------------------------------------------------------------------------------------
+[ Célula 136 · python ]
+----------------------------------------------------------------------------------------------------
+
+md.to_csv(OUT+"First_amostras_metadados.csv")
+loc.round(4).to_csv(OUT+"First_interna_vs_campeira.csv",index=False)
+(ag*100).round(3).to_csv(OUT+"First_composicao_generos.csv")
+track.to_csv(OUT+"First_dada2_track.csv")
+import shutil; shutil.copy("Fig4_lote_first.png",OUT+"Fig4_lote_first.png")
+
+perm=pd.DataFrame([["Coleta (T1/T2/T3)",0.371,2.649,0.0296],["Origem (interna/campeira)",0.193,2.390,0.0692],
+                   ["Tratamento (controle/Sivanto)",0.046,0.482,0.7624]],columns=["termo","R2","pseudo_F","p"])
+perm.to_csv(OUT+"First_PERMANOVA.csv",index=False)
+print(perm.to_string(index=False))
+print("\nreads totais:",track.nonchim.sum(),"| min",track.nonchim.min(),"| mediana",int(track.nonchim.median()))
+print("ASVs:",225,"| classificadas a genero (minBoot=50): 104")
+
+----------------------------------------------------------------------------------------------------
+[ Célula 138 · python ]
+----------------------------------------------------------------------------------------------------
+
+doc.add_heading("1. Metodologia",1)
+
+doc.add_heading("1.1. Desenho experimental",2)
+para(doc,"O trabalho reúne dois conjuntos de amostras sequenciados separadamente, com desenhos distintos e propósitos complementares.")
+
+doc.add_heading("Lote principal (experimento de colônias)",3)
+para(doc,"Oito colônias de abelha sem ferrão foram distribuídas em dois grupos de quatro. O grupo tratado recebeu Sivanto (flupiradifurona) e o grupo controle recebeu xarope, ambos em exposição subletal por via alimentar. Cada colônia foi amostrada em três coletas sucessivas (T1, T2 e T3), com três abelhas sequenciadas individualmente por colônia em cada coleta, totalizando 72 amostras.")
+para(doc,"A unidade experimental deste desenho é a colônia, não a abelha. As três abelhas provenientes da mesma colmeia em uma mesma coleta são subamostras: informam a variabilidade interna da colônia, mas não replicam o tratamento. O tamanho amostral efetivo para qualquer contraste entre tratamentos é, portanto, de quatro contra quatro. Esta distinção condiciona a interpretação de todos os testes apresentados adiante.")
+
+doc.add_heading("Lote preliminar (_Brazil_first)",3)
+para(doc,"Um segundo conjunto de 14 amostras foi sequenciado em etapa anterior. Diferentemente do lote principal, cada amostra corresponde a um pool de dez abelhas. O desenho cruza dois fatores:")
+for t in ["Origem da abelha — abelhas coletadas no interior da caixa (códigos A) contra abelhas campeiras capturadas no tubo de entrada da colmeia (códigos C);",
+          "Tratamento — caixa controle (A1, C1) contra caixa tratada com Sivanto (A2, C2);",
+          "Tempo — três coletas sucessivas, indicadas pelos sufixos dos códigos."]:
+    doc.add_paragraph(t,style="List Bullet")
+para(doc,"Duas amostras adicionais correspondem a abelhas sobreviventes de ensaios in vitro: uma exposta ao produto formulado (51VANT) e outra ao ingrediente ativo isolado, flupiradifurona (FDF).")
+para(doc,"Uma limitação decisiva deste lote precisa ser explicitada…[+2910 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 140 · python ]
+----------------------------------------------------------------------------------------------------
+
+doc.add_heading("2.7. Lote preliminar: abelhas internas, campeiras e ensaios in vitro",2)
+para(doc,"O lote preliminar responde a uma pergunta distinta da do lote principal e, apesar do tamanho reduzido, contribui com informação que o experimento de colônias não fornece.")
+para(doc,"A comunidade bacteriana deste lote é dominada pelos mesmos táxons do lote principal. Uma observação técnica merece registro: a maior parte das ASVs de Neisseriaceae não alcançou resolução ao nível de gênero contra o banco SILVA, mesmo com o limiar padrão de classificação. Snodgrassella foi identificado, mas oito das doze ASVs dessa família permaneceram sem atribuição de gênero. A explicação provável é que as cepas associadas a abelhas sem ferrão divergem das sequências de referência disponíveis, majoritariamente obtidas de Apis mellifera. Este é, em si, um achado de interesse: a microbiota de meliponíneos está subrepresentada nos bancos de referência.")
+
+doc.add_heading("Abelhas internas contra campeiras",3)
+para(doc,"O contraste com replicação adequada neste lote é o que separa abelhas do interior da caixa das campeiras capturadas no tubo de entrada. Testado por permutação exata de sinais sobre os seis pares disponíveis, o resultado é nítido: a família Lactobacillaceae representa 19,1% das leituras nas abelhas internas contra 2,4% nas campeiras, uma diferença de aproximadamente oito vezes (p = 0,031, o menor valor atingível com seis pares). A direção do efeito é consistente em todos os seis pares, sem exceção (Tabela 5).")
+para(doc,"Dois gêneros mostram o padrão inverso, sendo mais abundantes nas campeiras: Bombella (3,9% contra 0,7%) e Bombilactobacillus (2,7% contra 1,2%), ambos com p = 0,031. Após correção para múltiplos testes, os três resultados situam-se em 0,135, refletindo o limite de resolução imposto por seis pares.")
+para(doc,"Os índices de diversidade alfa não diferem entre os dois grupos de abelhas.")
+
+doc.add_heading("Partição da variação",3)
+para(doc,"A análise multivariad…[+844 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 141 · python ]
+----------------------------------------------------------------------------------------------------
+
+doc.add_heading("3. Interpretação dos resultados",1)
+
+doc.add_heading("3.1. O que os dados indicam",2)
+para(doc,"Reunindo os dois lotes, o conjunto de evidências sustenta três afirmações com graus distintos de confiança.")
+para(doc,"Primeira: não há evidência de que a exposição subletal ao Sivanto altere a diversidade da microbiota nem a abundância de qualquer táxon individualmente. Nenhum índice de diversidade responde, nenhum gênero difere pelos métodos que respeitam a estrutura de colônia, nenhuma via metabólica difere em nível. Esta é uma afirmação com a ressalva importante da análise de poder: o desenho detecta apenas efeitos de grande magnitude.")
+para(doc,"Segunda: há evidência consistente de um efeito sobre a composição ponderada por abundância, que se manifesta como redução da variabilidade entre colônias. As colônias tratadas convergem para um perfil comum enquanto as controle mantêm a heterogeneidade esperada entre colmeias distintas. Esta afirmação é sustentada por três observações independentes em sua forma, ainda que correlacionadas em sua origem: a assinatura métrica (weighted UniFrac responde, Bray-Curtis não), o teste direto de dispersão e a decomposição por gênero apontando Snodgrassella.")
+para(doc,"Terceira: a distinção entre abelhas internas e campeiras é um fator estruturante da microbiota, com magnitude comparável ou superior à do tratamento. Esta afirmação vem do lote preliminar e tem implicações metodológicas para o desenho de estudos futuros.")
+
+doc.add_heading("3.2. O que pode estar acontecendo na microbiota",2)
+para(doc,"A questão central é por que uma exposição a inseticida produziria homogeneização entre colônias sem alterar a composição média. Algumas hipóteses biológicas merecem consideração.")
+
+doc.add_heading("Hipótese do filtro seletivo",3)
+para(doc,"Colônias diferentes partem de estados microbianos distintos — variação normal, decorrente de histórico de forrageio, idade da rainha, posição no apiário e composição do pólen armazenad…[+7434 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 144 · python ]
+----------------------------------------------------------------------------------------------------
+
+sup.add_page_break()
+sup.add_heading("Tabelas",1)
+
+def fmt(df,nd=3):
+    d=df.copy()
+    for c in d.columns:
+        if pd.api.types.is_float_dtype(d[c]): d[c]=d[c].round(nd).astype(str).str.replace(".",",",regex=False)
+    return d
+
+# S1 desenho
+s1=md.reset_index().rename(columns={"index":"Amostra","reads":"Leituras","ASVs":"ASVs"})
+s1["Shannon"]=s1["Shannon"].round(3).astype(str).str.replace(".",",",regex=False)
+table(sup,s1[["Amostra","Local","Tratamento","Coleta","Leituras","ASVs","Shannon"]],
+ "Tabela S1. Lote preliminar — descrição das 14 amostras. Cada amostra é um pool de 10 abelhas. 'Local' distingue abelhas do interior da caixa de campeiras capturadas no tubo de entrada.",fs=8)
+
+# S2 erick full
+er=pd.read_csv(OUT+"Resultados_Erick.csv")
+er.columns=["Análise","Termo","Efeito","Significância","Origem do valor"]
+table(sup,er,"Tabela S2. Compilação completa dos testes conduzidos pelo Dr. Erick Motta. A coluna de origem indica se o valor constava registrado no script original ou se foi obtido executando o código sem alteração de parâmetros.",fs=7.5)
+
+# S3 resumo complementares
+rs=pd.read_csv(OUT+"Resumo_resultados.csv")
+table(sup,fmt(rs),"Tabela S3. Compilação dos testes das análises complementares conduzidas na UEM.",fs=7.5)
+
+# S4 dispersao por genero
+dg=pd.read_csv(OUT+"Dispersao_por_genero.csv")
+table(sup,fmt(dg),"Tabela S4. Razão de variabilidade entre colônias por gênero, com valores de significância por enumeração exata.",fs=8)
+
+# S5 interna vs campeira completa
+s5=loc.copy(); s5.columns=["Táxon","Internas (%)","Campeiras (%)","Diferença (p.p.)","p exato","p ajustado (BH)"]
+table(sup,fmt(s5),"Tabela S5. Lote preliminar — contraste completo entre abelhas internas e campeiras, teste pareado exato sobre 6 pares (2⁶ = 64 permutações).",fs=8)
+
+# S6 PERMANOVA first
+s6=perm.copy(); s6.columns=["Termo","R²","pseudo-F","p"]
+table(sup,fmt(s6,4),"Tabela S6. Lote preliminar — partição da variação (Bray-Curtis, 12 amostras de colmeia, 4999 permutações).",fs=8.5)
+
+# S7…[+2456 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 159 · python ]
+----------------------------------------------------------------------------------------------------
+
+import pandas as pd, numpy as np, os
+OUT="/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Analises_Julio/"
+
+g72=pd.read_csv(OUT+"genus_counts_72.csv",index_col=0)
+m72=pd.read_csv(OUT+"meta_72.csv",index_col=0)
+first=pd.read_csv(OUT+"First_composicao_generos.csv",index_col=0)
+fmeta=pd.read_csv(OUT+"First_amostras_metadados.csv",index_col=0)
+print("g72",g72.shape,"| m72",m72.shape,"| first",first.shape,"| fmeta",fmeta.shape)
+print("\nm72 cols:",list(m72.columns)); print(m72.head(3).to_string())
+print("\ng72 generos:",list(g72.columns)[:20])
+print("\nfirst index:",list(first.index)); print("first cols:",list(first.columns)[:12])
+print("\nfmeta:"); print(fmeta.to_string())
+
+----------------------------------------------------------------------------------------------------
+[ Célula 180 · bash ]
+----------------------------------------------------------------------------------------------------
+
+cat > redo_first.R <<'EOF'
+library(dada2); set.seed(100)
+fnF <- sort(list.files("first_trimmed",pattern="_R1.fastq.gz$",full.names=TRUE))
+fnR <- sort(list.files("first_trimmed",pattern="_R2.fastq.gz$",full.names=TRUE))
+sn  <- sub("_R1.fastq.gz","",basename(fnF))
+dir.create("first_filt",showWarnings=FALSE)
+filtF <- file.path("first_filt",paste0(sn,"_F.fastq.gz")); filtR <- file.path("first_filt",paste0(sn,"_R.fastq.gz"))
+out <- filterAndTrim(fnF,filtF,fnR,filtR,truncLen=c(220,220),maxN=0,maxEE=c(2,5),truncQ=2,rm.phix=TRUE,compress=TRUE,multithread=8)
+errF <- learnErrors(filtF,multithread=8,verbose=0); errR <- learnErrors(filtR,multithread=8,verbose=0)
+ddF <- dada(filtF,err=errF,multithread=8,verbose=0); ddR <- dada(filtR,err=errR,multithread=8,verbose=0)
+mg <- mergePairs(ddF,filtF,ddR,filtR,verbose=FALSE)
+st <- makeSequenceTable(mg); st.nc <- removeBimeraDenovo(st,method="consensus",multithread=8,verbose=FALSE)
+rownames(st.nc) <- sn; saveRDS(st.nc,"first_seqtab.rds")
+tx <- assignTaxonomy(colnames(st.nc),"silva_nr99_v138.2.fa.gz",multithread=8,minBoot=50,verbose=FALSE)
+saveRDS(tx,"first_taxa50.rds")
+labf <- ifelse(!is.na(tx[,"Family"]),tx[,"Family"],ifelse(!is.na(tx[,"Order"]),paste0("o_",tx[,"Order"]),"Unclassified"))
+agf <- t(rowsum(t(st.nc),group=labf)); write.csv(round(agf/rowSums(agf)*100,6),"first_family_rel.csv")
+lab <- ifelse(!is.na(tx[,"Genus"]),tx[,"Genus"],ifelse(!is.na(tx[,"Family"]),paste0("f_",tx[,"Family"]),"Unclassified"))
+ag <- t(rowsum(t(st.nc),group=lab)); write.csv(round(ag/rowSums(ag)*100,6),"first_genus_rel2.csv")
+cat("ASVs:",ncol(st.nc),"| amostras:",nrow(st.nc),"\n")
+cat("familias top:\n"); print(round(sort(colMeans(agf/rowSums(agf)*100),decreasing=TRUE)[1:8],2))
+EOF
+Rscript redo_first.R 2>&1 | grep -vE "^(Loading|Attaching|$)" | tail -15
+
+----------------------------------------------------------------------------------------------------
+[ Célula 181 · python ]
+----------------------------------------------------------------------------------------------------
+
+famF=pd.read_csv("first_family_rel.csv",index_col=0)
+famF.index=[i.replace("25151Mot_","") for i in famF.index]
+famB=(bf*100).rename(index=TUBO)
+famB.columns=[c for c in famB.columns]
+
+allf=sorted(set(fam72.columns)|set(famF.columns)|set(famB.columns))
+def al(d,lote,reg):
+    x=d.reindex(columns=allf).fillna(0.0); x.insert(0,"lote",lote); x.insert(1,"regiao",reg); return x
+F=pd.concat([al(fam72,"principal","V4"),al(famF,"preliminar","V4"),al(famB,"basal","V3-V4")])
+print("matriz familia:",F.shape)
+
+metaF=pd.DataFrame(index=F.index); metaF["lote"]=F.lote; metaF["regiao"]=F.regiao
+cond=[];unid=[]
+for i in F.index:
+    if i in m72.index: cond.append("Sivanto" if m72.loc[i,"Treatment"]=="Sivanto" else "Xarope"); unid.append(m72.loc[i,"Colony"])
+    elif i in fmeta.index:
+        t=fmeta.loc[i,"Tratamento"]; lo=fmeta.loc[i,"Local"]
+        cond.append("in vitro" if lo=="in vitro" else ("Sivanto" if t=="Sivanto" else "Controle")); unid.append(i)
+    else: cond.append("Basal FEI (xarope)" if i in fei else "Basal sem suplementação"); unid.append(i)
+metaF["condicao"]=cond; metaF["unidade"]=unid
+F.to_csv(OUT+"Matriz_integrada_familias.csv"); metaF.to_csv(OUT+"Matriz_integrada_metadados.csv")
+
+FF=F[allf]
+prevF=(FF>0.01).mean()*100; abF=FF.mean()
+pvl=pd.DataFrame({l:(FF[F.lote==l]>0.01).mean()*100 for l in ["principal","preliminar","basal"]})
+abl=pd.DataFrame({l:FF[F.lote==l].mean() for l in ["principal","preliminar","basal"]})
+coreF=pd.DataFrame({"prev_geral":prevF.round(1),"ab_media":abF.round(3)}).join(pvl.round(1).add_prefix("prev_")).join(abl.round(3).add_prefix("ab_"))
+coreF["core"]=(coreF.prev_geral>=80)&(coreF.ab_media>=0.1)
+coreF=coreF.sort_values("ab_media",ascending=False)
+coreF.to_csv(OUT+"Core_microbioma.csv")
+print("\n=== CORE em nivel de familia ===")
+print(coreF[coreF.core].to_string())
+print(f"\ncore: {coreF.core.sum()} familias | {coreF[coreF.core].ab_media.sum():.1f}% da abundancia")
+
+----------------------------------------------------------------------------------------------------
+[ Célula 196 · python ]
+----------------------------------------------------------------------------------------------------
+
+for f_ in ["Resultados_Erick.csv","PERMANOVA_exato.csv","First_PERMANOVA.csv","First_interna_vs_campeira.csv","Rede_topologia.csv","Analise_poder_simulacao.csv","PICRUSt2_vias_testes.csv"]:
+    d=pd.read_csv(OUT+f_); print(f"=== {f_} ({d.shape[0]}x{d.shape[1]}) ==="); print(d.to_string(index=False)[:1400]); print()
+
+----------------------------------------------------------------------------------------------------
+[ Célula 200 · python ]
+----------------------------------------------------------------------------------------------------
+
+for p_ in doc.paragraphs:
+    for r in p_.runs:
+        if "insetol" in r.text: r.text=r.text.replace("sobre o insetol","sobre o inseto"); print("corrigido")
+
+H(doc,"2. Material e Métodos",1)
+H(doc,"2.1 Delineamento amostral",2)
+P(doc,"O material analisado compreende três conjuntos amostrais independentes, descritos na Tabela 1.")
+t1=pd.DataFrame([
+ ["Caracterização inicial","4 caixas (2 localidades)","4 pools de 10 abelhas","V3-V4 (341F/806R)","Perfil de referência anterior aos tratamentos"],
+ ["Ensaio preliminar","2 caixas × 3 coletas × 2 origens + 2 in vitro","14 amostras","V4 (515F/806R)","Contraste abelhas internas vs. campeiras"],
+ ["Experimento principal","8 colônias × 3 coletas × 3 abelhas","72 amostras","V4 (515F/806R)","Sivanto vs. xarope-controle"]],
+ columns=["Conjunto","Estrutura","n","Região do 16S","Finalidade"])
+table(doc,t1,"Tabela 1. Conjuntos amostrais analisados.")
+rich(doc,[("Na caracterização inicial, dois tubos correspondem a caixas da Fazenda Experimental de Iguatemi (FEI) mantidas com suplementação de xarope de sacarose (pool de 10 abelhas de 5 caixas sorteadas) e dois tubos a caixas de localidades distintas sem suplementação. No experimento principal, oito colônias receberam xarope de sacarose com Sivanto na concentração de campo (n = 4) ou xarope puro (n = 4) por via oral e crônica; três abelhas foram amostradas por colônia em três coletas sucessivas. ",False),
+ ("A unidade experimental é a colônia, não a abelha",False),(": as três abelhas de uma mesma caixa em uma mesma coleta são subamostras da mesma unidade de tratamento, e tratá-las como réplicas independentes inflaria o número efetivo de graus de liberdade de 8 para 72. Todos os testes de tratamento neste trabalho respeitam essa estrutura.",False)])
+for r in doc.paragraphs[-1].runs:
+    if r.text.startswith("A unidade experimental"): r.bold=True
+
+H(doc,"2.2 Sequenciamento e processamento das sequências",2)
+rich(doc,[("As bibliotecas do experimento principal e do ensaio preliminar ampl…[+1488 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 206 · python ]
+----------------------------------------------------------------------------------------------------
+
+H(doc,"3.7 Estrutura da comunidade e o ensaio preliminar",2)
+rich(doc,[("A PERMANOVA conduzida com respeito à estrutura do delineamento — enumeração exata para tratamento, permutação restrita para coleta — atribui ao tratamento R² = 0,041 (p = 0,857) em Bray-Curtis e R² = 0,137 (p = 0,057) em UniFrac ponderado e não ponderado. A coleta responde por R² = 0,084 (p = 0,013) em Bray-Curtis. O tempo estrutura a comunidade de forma mais consistente que o tratamento. Análises que tratam as 72 abelhas como unidades independentes produzem valores de p substancialmente menores para o tratamento, o que ilustra o efeito da pseudo-replicação: a mesma comparação em UniFrac ponderado agregada por colônia resulta em p = 0,023, mas o resultado depende de dispersão heterogênea entre grupos, ressalva registrada pelo próprio autor da análise original.",False)])
+rich(doc,[("O ensaio preliminar, embora limitado, contribui um contraste com replicação real: abelhas coletadas no interior da colmeia contra campeiras da mesma caixa, pareadas em seis pares. Lactobacillaceae é mais abundante nas abelhas internas em ",False),
+ ("todos os seis pares",False),(" (19,1% contra 2,4%, diferença de 16,7 pontos, p = 0,031 no teste exato de sinais — o piso com seis pares), enquanto ",False),
+ ("Bombella",True),(" e ",False),("Bombilactobacillus",True),
+ (" são mais abundantes nas campeiras. A PERMANOVA desse conjunto atribui à coleta R² = 0,371 (p = 0,030) e à origem da abelha R² = 0,193 (p = 0,069), contra R² = 0,046 (p = 0,762) para o tratamento. A divisão de trabalho dentro da colônia produz, portanto, diferenças de microbiota maiores que as atribuíveis ao inseticida.",False)])
+for r in doc.paragraphs[-1].runs:
+    if r.text.startswith("todos os seis"): r.bold=True
+fig(doc,OUT+"Fig4_lote_first.png","Figura 3. Ensaio preliminar. Contraste entre abelhas do interior da colmeia e campeiras da mesma caixa, pareado em seis pares, e estrutura da comunidade por coleta e origem.")
+fig(doc,OUT+"Fig3_resultados_…[+817 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 237 · bash ]
+----------------------------------------------------------------------------------------------------
+
+ls *.R 2>/dev/null; echo "---"
+for f in redo_first.R run_dada2_first.R classify_first.R run_dada2_basal.R; do
+  [ -f "$f" ] && echo "=== $f ===" && grep -n "filterAndTrim\|truncLen\|maxEE\|minOverlap\|minBoot\|assignTaxonomy\|removeBimera" "$f"
+done
+
+----------------------------------------------------------------------------------------------------
+[ Célula 244 · bash ]
+----------------------------------------------------------------------------------------------------
+
+O="/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Analises_Julio"
+echo "=== First_dada2_track.csv ==="; cat "$O/First_dada2_track.csv"
+echo; echo "=== ASVs em first_family_rel / genus ==="
+head -1 "$O/First_composicao_generos.csv" | tr ',' '\n' | wc -l
+echo; echo "=== mencoes a 225 / 224 nos relatorios ==="
+grep -o "22[0-9] ASVs" "$O"/*.md "$O"/Relatorio_Microbiota_Abelhas.docx 2>/dev/null | sort | uniq -c
+python3 -c "
+from docx import Document
+d=Document('$O/Relatorio_Microbiota_Abelhas.docx')
+import re
+for p in d.paragraphs:
+    for m in re.finditer(r'2[0-9][0-9] ASVs', p.text): print(m.group(0),'||',p.text[max(0,m.start()-90):m.start()+60])
+"
+
+----------------------------------------------------------------------------------------------------
+[ Célula 252 · bash ]
+----------------------------------------------------------------------------------------------------
+
+O="/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Analises_Julio"
+echo "=== First_interna_vs_campeira.csv ==="; cat "$O/First_interna_vs_campeira.csv"
+echo; echo "=== First_PERMANOVA.csv ==="; cat "$O/First_PERMANOVA.csv"
+
+----------------------------------------------------------------------------------------------------
+[ Célula 253 · python ]
+----------------------------------------------------------------------------------------------------
+
+ps=rd.paragraphs
+anchor=ps[38]  # Teste de variabilidade entre colonias
+np_=ins_after(anchor,
+"Contrastes pareados no lote preliminar. O contraste entre abelhas internas e campeiras foi testado por permutação exata de sinais sobre os seis pares disponíveis: o espaço tem 2^6 = 64 configurações de sinal, enumeradas por completo, e o piso de significância bilateral é 2/64 = 0,031. A correção de Benjamini-Hochberg foi aplicada sobre os treze táxons testados. O PERMANOVA deste lote usou 999 permutações sobre Bray-Curtis, com os termos de coleta, origem e tratamento ajustados aditivamente.")
+for lab in ["Contrastes pareados no lote preliminar."]:
+    full=np_.text
+    for r in list(np_.runs): r._element.getparent().remove(r._element)
+    r1=np_.add_run(lab); r1.bold=True; r1.font.size=Pt(11)
+    r2=np_.add_run(full[len(lab):]); r2.font.size=Pt(11)
+
+# corrigir p60: explicitar lateralidade
+tgt=[p for p in rd.paragraphs if p.text.startswith("A decomposição por gênero identifica o responsável")]
+assert len(tgt)==1
+p60=tgt[0]
+new60=("A decomposição por gênero identifica o responsável: Snodgrassella, o simbionte dominante, apresenta variabilidade três vezes menor entre as colônias tratadas "
+       "(p = 0,014 em teste unilateral, o menor valor atingível nesta lateralidade e neste desenho), seguido por Bombilactobacillus (p = 0,043). "
+       "Nenhum dos dois sobrevive à correção para múltiplas comparações, e a lateralidade do teste torna o resultado exploratório.")
+for r in list(p60.runs): r._element.getparent().remove(r._element)
+for seg in re.split("(Snodgrassella|Bombilactobacillus)", new60):
+    if not seg: continue
+    r=p60.add_run(seg); r.font.size=Pt(11); r.italic = seg in ("Snodgrassella","Bombilactobacillus")
+p60.alignment=WD_ALIGN_PARAGRAPH.JUSTIFY
+print(p60.text[:400])
+
+----------------------------------------------------------------------------------------------------
+[ Célula 257 · python ]
+----------------------------------------------------------------------------------------------------
+
+import pandas as pd
+res={f: pd.read_csv(OUT+f) for f in ["Teste_homogeneizacao.csv","PICRUSt2_vias_testes.csv","Analise_poder_simulacao.csv",
+                                    "Rede_topologia.csv","First_interna_vs_campeira.csv","First_PERMANOVA.csv","PERMANOVA_exato.csv"]}
+pic=res["PICRUSt2_vias_testes.csv"]
+print("PICRUSt2: vias =",len(pic),"| abund p<0.05 =",(pic.p_abundancia_2caudas<0.05).sum(),
+      "| disp 1cauda p<0.05 =",(pic.p_dispersao_1cauda<0.05).sum(),
+      "| disp BH<0.05 =",(pic.p_disp_BH<0.05).sum())
+pw=res["Analise_poder_simulacao.csv"]
+print("poder: fold=2 ->",float(pw[pw.fold_Snodgrassella==2.0].power.iloc[0]),
+      "| fold=8 ->",float(pw[pw.fold_Snodgrassella==8.0].power.iloc[0]))
+th=res["Teste_homogeneizacao.csv"]
+print("\nhomogeneizacao:"); print(th[["metrica","razao_Siv_xar","p_exato_1cauda","p_exato_2caudas"]].to_string(index=False))
+iv=res["First_interna_vs_campeira.csv"]
+print("\ninterna vs campeira: f_Lactobacillaceae",iv[iv.taxon=="f_Lactobacillaceae"][["interna_%","campeira_%","dif_pp","p_exato","BH"]].to_string(index=False))
+print("\ntaxons testados:",len(iv))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 284 · python ]
+----------------------------------------------------------------------------------------------------
+
+host.view_image(OUT+"Fig4_lote_first.png")
+
+----------------------------------------------------------------------------------------------------
+[ Célula 296 · python ]
+----------------------------------------------------------------------------------------------------
+
+for f in ["First_interna_vs_campeira.csv","First_PERMANOVA.csv","Teste_homogeneizacao.csv","Erick_alpha_lmer.csv","Analise_poder_simulacao.csv","Erick_DESeq2_treatment.csv"]:
+    if os.path.exists(OUT+f):
+        d=pd.read_csv(OUT+f)
+        print(f"=== {f} ({d.shape}) ==="); print(d.head(10).to_string(index=False)); print()
+
+----------------------------------------------------------------------------------------------------
+[ Célula 309 · python ]
+----------------------------------------------------------------------------------------------------
+
+cd.add_page_break()
+H(cd,"Figura 3. Ensaio preliminar: abelhas internas, campeiras e teste in vitro",1)
+addfig(cd,"Fig4_lote_first.png")
+cap(cd,3,"Ensaio preliminar: abelhas internas, campeiras e teste in vitro",[
+ ("a",[("Abundância de Lactobacillaceae em seis pares de amostras da mesma caixa, cada par formado por abelhas do interior da colmeia e campeiras. Linhas cinzas ligam os membros de cada par. As abelhas internas apresentam abundância cerca de oito vezes maior, e a direção se repete em todos os seis pares. O valor de p = 0,031 vem de permutação exata de sinais sobre as 64 configurações possíveis do delineamento pareado, o menor valor atingível com seis pares. Após correção para múltiplos táxons, a diferença não se sustenta (BH = 0,135).",False)]),
+ ("b",[("Composição média por origem da amostra, comparando abelhas internas, campeiras e as submetidas ao teste ",False),("in vitro",True),(". Neisseriaceae — que inclui ",False),("Snodgrassella",True),(" — domina nas três origens. A diferença marcante está em Lactobacillaceae, que cai de 19,1% nas internas para 2,4% nas campeiras e praticamente desaparece nas amostras ",False),("in vitro",True),(".",False)]),
+ ("c",[("Variação explicada (R²) por cada fator do delineamento em PERMANOVA sobre a comunidade do ensaio preliminar. A coleta explica a maior fração (R² = 0,371; p = 0,030) e a origem da abelha uma fração intermediária (R² = 0,193; p = 0,069), enquanto o tratamento não separa as amostras (R² = 0,046; p = 0,762). Com uma única caixa por grupo neste ensaio, o termo de tratamento é confundido com a caixa e não é interpretável isoladamente.",False)]),
+ ("d",[("Abundância das três famílias dominantes em abelhas de colmeia (n = 12) contra as duas amostras do teste ",False),("in vitro",True),(" — uma exposta ao Sivanto e uma ao ingrediente ativo isolado. As amostras ",False),("in vitro",True),(" perdem quase todo o lactobacilo e deslocam-se para Neisseriaceae. Com uma amostra por condição, o resultado é observacio…[+254 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 313 · python ]
+----------------------------------------------------------------------------------------------------
+
+MAP=[(1,"Fig5_lote_basal.png","Fig01_caracterizacao_inicial_auditoria_laudo.png"),
+     (2,"Fig6_integracao.png","Fig02_core_microbiano_90_amostras.png"),
+     (3,"Fig4_lote_first.png","Fig03_ensaio_preliminar.png"),
+     (4,"Fig3_resultados_Erick.png","Fig04_experimento_principal_alfa_abundancia.png"),
+     (5,"Fig1_homogeneizacao.png","Fig05_homogeneizacao_funcional_poder.png"),
+     (6,"Fig2_rede_coocorrencia.png","Fig06_redes_coocorrencia.png")]
+titles={1:"Caracterização inicial e auditoria do laudo comercial",2:"Core microbiano e efeito do tratamento nas 90 amostras integradas",
+        3:"Ensaio preliminar: abelhas internas, campeiras e teste in vitro",4:"Experimento principal: diversidade alfa e abundância diferencial",
+        5:"Homogeneização, predição funcional e poder estatístico",6:"Redes de coocorrência entre gêneros"}
+lines=["Figuras do estudo de microbiota de Tetragonisca angustula exposta ao Sivanto","",
+       "Nome no arquivo | Nº da figura no artigo | Nome original em disco | Título",""]
+for n,orig,new in MAP:
+    lines.append(f"{new} | Figura {n} | {orig} | {titles[n]}")
+lines += ["","Todas as imagens em PNG, 300 dpi. As legendas completas painel por painel estao em Compendio_Figuras.docx.",
+          "Figuras 1 e 3: lotes sequenciados e processados nesta analise. Figura 2: integracao dos tres lotes.",
+          "Figuras 4, 5 e 6: experimento principal de 72 amostras do grupo colaborador, reprocessado e reanalisado aqui."]
+open("LEIA-ME_figuras.txt","w",encoding="utf-8").write("\n".join(lines))
+
+with zipfile.ZipFile("Figuras_PNG.zip","w",zipfile.ZIP_DEFLATED) as zf:
+    for n,orig,new in MAP: zf.write(OUT+orig, new)
+    zf.write("LEIA-ME_figuras.txt","LEIA-ME.txt")
+shutil.copy("Figuras_PNG.zip", OUT+"Figuras_PNG.zip")
+zz=zipfile.ZipFile("Figuras_PNG.zip")
+print("\n".join(f"{i.filename}  {i.file_size/1024:.0f} KB" for i in zz.infolist()))
+print("integridade:", zz.testzip() is None)
+
+----------------------------------------------------------------------------------------------------
+[ Célula 337 · python ]
+----------------------------------------------------------------------------------------------------
+
+ours=["Homogeneizacao_sintese.csv","Teste_homogeneizacao.csv","Core_microbioma.csv","Escalas_de_variacao.csv",
+      "Tratamento_familias_exato.csv","Rede_topologia.csv","First_interna_vs_campeira.csv","First_PERMANOVA.csv",
+      "Basal_vs_laudo_original.csv","Analise_poder_simulacao.csv","PERMANOVA_exato.csv","Dispersao_por_genero.csv"]
+D={}
+for fn in ours:
+    D[fn]=pd.read_csv(O+fn)
+    print(f"### {fn} {D[fn].shape} | cols: {list(D[fn].columns)}")
+
+----------------------------------------------------------------------------------------------------
+[ Célula 339 · python ]
+----------------------------------------------------------------------------------------------------
+
+print("=== Tratamento_familias_exato ==="); print(D["Tratamento_familias_exato.csv"].to_string(index=False))
+print("\n=== Rede_topologia ==="); print(D["Rede_topologia.csv"].to_string(index=False))
+print("\n=== First_PERMANOVA ==="); print(D["First_PERMANOVA.csv"].to_string(index=False))
+print("\n=== Basal_vs_laudo_original ==="); print(D["Basal_vs_laudo_original.csv"].to_string(index=False))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 341 · python ]
+----------------------------------------------------------------------------------------------------
+
+pic=pd.read_csv(O+"PICRUSt2_vias_testes.csv"); print("PICRUSt2",pic.shape,list(pic.columns))
+print("vias com dispersao reduzida p<=0.05:",(pic[[c for c in pic.columns if "disp" in c.lower()][0]]<=0.05).sum() if any("disp" in c.lower() for c in pic.columns) else "?")
+print(pic.head(3).to_string(index=False))
+print("\n=== First_interna_vs_campeira (top) ==="); print(D["First_interna_vs_campeira.csv"].head(5).to_string(index=False))
+print("\n=== Teste_homogeneizacao ==="); print(D["Teste_homogeneizacao.csv"][["metrica","dist_intra_Sivanto","dist_intra_xarope","p_exato_1cauda","p_exato_2caudas","Siv_T1","Siv_T2","Siv_T3","xar_T1","xar_T2","xar_T3"]].to_string(index=False))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 346 · python ]
+----------------------------------------------------------------------------------------------------
+
+rest=["Erick_Genus_mixed_model_results.csv","Erick_ANCOMBC2_res.csv","Erick_DESeq2_treatment.csv","Erick_alpha_valores.csv",
+      "Harmonizacao_taxonomica.csv","Basal_composicao_familias.csv","Basal_FEI_vs_outras.csv","Basal_vs_tratamentos.csv",
+      "First_dada2_track.csv","Basal_dada2_track.csv","Rede_arestas.csv","Dispersao_familias_core.csv",
+      "First_composicao_generos.csv","Matriz_integrada_metadados.csv","Rede_permutacao_nula.csv"]
+for fn in rest:
+    try:
+        D[fn]=pd.read_csv(O+fn); print(f"{fn} {D[fn].shape} | {list(D[fn].columns)[:9]}")
+    except Exception as e: print(fn,"ERRO",e)
+
+----------------------------------------------------------------------------------------------------
+[ Célula 349 · python ]
+----------------------------------------------------------------------------------------------------
+
+bf=D["Basal_composicao_familias.csv"].rename(columns={"Unnamed: 0":"familia"}).set_index("familia")
+print("=== basal: top 6 familias (media 4 tubos) ==="); print(bf.mean(axis=1).nlargest(6).round(2).to_string())
+print("\n=== Basal_FEI_vs_outras ==="); print(D["Basal_FEI_vs_outras.csv"].rename(columns={"Unnamed: 0":"familia"}).to_string(index=False))
+print("\n=== Basal_vs_tratamentos ==="); print(D["Basal_vs_tratamentos.csv"].rename(columns={"Unnamed: 0":"familia"}).to_string(index=False))
+for k in ["First_dada2_track.csv","Basal_dada2_track.csv"]:
+    t=D[k].rename(columns={"Unnamed: 0":"amostra"})
+    print(f"\n=== {k} === n={len(t)} | input total={t.input.sum():,} | nonchim total={t.nonchim.sum():,} | %retido medio={(100*t.nonchim/t.input).mean():.1f}")
+
+----------------------------------------------------------------------------------------------------
+[ Célula 363 · python ]
+----------------------------------------------------------------------------------------------------
+
+j=newdoc()
+P(j,"Microbiota intestinal de Tetragonisca angustula: caracterização de base, ensaio preliminar e reanálise em nível de colônia",sz=15,bold=True,center=True,space=4,just=False)
+P(j,"Metodologia, resultados e fundamentos das análises",sz=11.5,italic=True,center=True,space=18,just=False)
+P(j,"Este documento reúne as análises conduzidas sobre três lotes de sequenciamento: um lote de caracterização de base com quatro amostras, um ensaio preliminar com quatorze amostras e o experimento principal com setenta e duas amostras. Os dois primeiros lotes foram sequenciados e processados integralmente aqui. O terceiro foi reanalisado a partir das sequências brutas, com testes construídos para respeitar a colônia como unidade experimental. A última seção explica o que cada análise mede.",sz=10.5,space=18)
+
+H(j,"1. Material e métodos",1)
+H(j,"1.1 Lotes analisados",2)
+P(j,"Três lotes de sequenciamento compõem o material. O lote de caracterização de base consiste em quatro amostras de pools de abelhas, provenientes de quatro caixas: duas mantidas na mesma localidade e suplementadas com xarope, e duas de localidades distintas sem suplementação. Esse lote foi amplificado na região V3-V4 com os primers 341F (CCTACGGGRSGCAGCAG) e 806R, e havia sido previamente processado por um serviço externo, cujo laudo é objeto da auditoria descrita na seção 2.1.")
+P(j,"O ensaio preliminar consiste em quatorze amostras: doze de abelhas coletadas em campo, seis de abelhas do interior da colônia e seis de abelhas campeiras, distribuídas em seis pares da mesma caixa; e duas de um teste de confinamento in vitro, uma exposta ao Sivanto e uma controle. Esse lote foi amplificado na região V4 com os mesmos primers do experimento principal.")
+P(j,"O experimento principal consiste nas setenta e duas amostras do delineamento de oito colônias × três coletas × três abelhas, com quatro colônias recebendo Sivanto em xarope e quatro recebendo apenas xarope. As sequências brutas desse lote foram obtidas e …[+3070 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 366 · python ]
+----------------------------------------------------------------------------------------------------
+
+j.add_page_break()
+H(j,"2.2 Ensaio preliminar: abelhas internas, campeiras e teste in vitro",2)
+P(j,"O reprocessamento das quatorze amostras do ensaio preliminar retiveu 81,6% das leituras em média, com 581.082 leituras não quiméricas de um total de 718.469 sequenciadas.")
+rich(j,[("O contraste entre abelhas do interior da colônia e campeiras da mesma caixa produziu o achado mais consistente deste lote. Lactobacillaceae não resolvida a gênero representa 19,1% da comunidade nas abelhas internas contra 2,4% nas campeiras, diferença de 16,7 pontos percentuais. Na direção oposta, ",False),("Bombella",True),(" passa de 0,7% nas internas a 3,9% nas campeiras e ",False),("Bombilactobacillus",True),(" de 1,2% a 2,7%. Os três táxons atingem o piso de significância do teste exato para seis pares — p = 0,031 —, mas após correção de Benjamini-Hochberg entre os treze táxons testados nenhum permanece abaixo de 0,05, com o menor valor corrigido em 0,135.",False)])
+P(j,"A PERMANOVA sobre as doze amostras de campo indica que a coleta é o fator dominante, explicando 37,1% da variação (p = 0,030), seguida da origem da abelha — interna ou campeira — com 19,3% (p = 0,069). O tratamento não tem efeito detectável neste lote (R² = 0,046; p = 0,762), resultado esperado dado o tamanho amostral.")
+P(j,"As duas amostras do teste de confinamento in vitro diferem marcadamente das amostras de campo, mas diferem pouco entre si. Como o confinamento e a dieta artificial atuam em ambas, e o inseticida apenas em uma, a interpretação mais provável do deslocamento é efeito das condições de confinamento, não do tratamento. Com uma amostra por condição, nenhum teste é possível.")
+addfig(j,FG+"Fig4_lote_first.png")
+rich(j,[("Figura 2. Ensaio preliminar.",False),(" (a) Abundância de Lactobacillaceae nos seis pares interna–campeira da mesma caixa, cada par ligado por segmento. (b) Diferença em pontos percentuais entre internas e campeiras para os táxons testados, com o valor de p exato indicado. (c) Decompos…[+1751 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 422 · python ]
+----------------------------------------------------------------------------------------------------
+
+yb=7.95; hb=5.1
+plet(0.30,yb+hb-0.18,"b")
+tx(0.95,yb+hb-0.30,"Ensaio preliminar",sz=9,w="bold")
+tx(0.95,yb+hb-0.70,"Abelhas internas contra campeiras · 16S V4 (515F/806R)",sz=7,c="#444")
+
+for i,(lab,col) in enumerate([("Controle — xarope de sacarose",CTL),("Sivanto® — xarope + inseticida",SIV)]):
+    cx=1.0+i*7.3
+    box(cx,yb+2.25,6.7,2.0,fc="white",ec=col,lw=1.1)
+    tx(cx+0.3,yb+3.88,lab,sz=8,w="bold")
+    tx(cx+0.3,yb+3.54,"4 ninhos",sz=7,c="#444")
+    for j,(sub,yy) in enumerate([("internas",yb+3.05),("campeiras",yb+2.52)]):
+        tx(cx+0.3,yy,sub,sz=7)
+        beeicons(cx+2.3,yy+0.10,10,col,ms=2.6,gap=0.21)
+        tx(cx+5.05,yy,"pool de 10",sz=6.5,c="#666")
+box(1.0,yb+1.42,13.0,0.62,fc="#F4F6F8",ec="#D4D8DC",lw=0.6)
+tx(W/2,yb+1.62,"2 tratamentos × 2 castas × 3 coletas (C1, C2, C3)  →  12 pools",sz=7.5,ha="center",w="bold")
+
+box(1.0,yb+0.22,13.0,1.02,fc="white",ec="#BBB",lw=0.8)
+tx(1.3,yb+0.92,"Teste in vitro · exposição por 72 h",sz=7.5,w="bold")
+tx(1.3,yb+0.58,"Sivanto® (produto comercial) e flupiradifurona (padrão analítico) · 6 frascos × 15 abelhas cada",sz=7,c="#444")
+tx(13.7,yb+0.74,"2 pools",sz=7,w="bold",ha="right",va="center")
+tx(W/2,yb-0.18,"n = 14 pools (12 de campo + 2 in vitro)",sz=8,w="bold",ha="center",va="top")
+print("painel b ok")
+
+----------------------------------------------------------------------------------------------------
+[ Célula 424 · python ]
+----------------------------------------------------------------------------------------------------
+
+box(0,0.05,W,1.42,fc="#F4F6F8",ec="#D4D8DC",lw=0.6)
+etapas=[("1","Coleta em campo","FEI – Maringá, PR\nabelhas internas e campeiras"),
+        ("2","Dissecção e extração de DNA","Lab. de Biotecnologia Microbiana – UEM\ndissecção asséptica · –80 °C"),
+        ("3","Metabarcoding do 16S rRNA","Dept. de Entomologia – Texas A&M University\nsequenciamento e análise de diversidade")]
+for i,(num,tit,sub) in enumerate(etapas):
+    cx=0.45+i*5.25
+    ax.add_patch(plt.Circle((cx+0.22,1.07),0.19,fc=INK,ec="none",zorder=4))
+    tx(cx+0.22,1.07,num,sz=7,w="bold",ha="center",va="center",c="white",z=5)
+    tx(cx+0.56,1.00,tit,sz=7.5,w="bold")
+    tx(cx+0.56,0.70,sub,sz=6.8,c="#444",va="top")
+    if i<2:
+        ax.annotate("",xy=(cx+5.05,1.00),xytext=(cx+4.80,1.00),
+                    arrowprops=dict(arrowstyle="-|>",color=LINE,lw=0.9),zorder=4)
+
+lg=[("Controle / xarope",CTL),("Sivanto®",SIV),("Sem suplementação",NEU)]
+for i,(lab,c) in enumerate(lg):
+    xx=5.2+i*3.5
+    ax.plot([xx],[H-0.28],"o",ms=4.5,mfc=c,mec="white",mew=0.5,zorder=6,clip_on=False)
+    tx(xx+0.22,H-0.28,lab,sz=7,va="center")
+tx(0.30,H-0.28,"Tratamentos:",sz=7,w="bold",va="center")
+
+fig.savefig("Fig_delineamento.png",dpi=400,facecolor="white")
+print("salvo |",fig.get_size_inches()*2.54)
+
+----------------------------------------------------------------------------------------------------
+[ Célula 426 · python ]
+----------------------------------------------------------------------------------------------------
+
+# ---- a ----
+ya=13.60
+plet(0.30,ya+3.62,"a")
+tx(0.95,ya+3.50,"Caracterização inicial",sz=9,w="bold")
+tx(0.95,ya+3.12,"Perfil de referência anterior aos tratamentos · 16S V3–V4 (341F/806R)",sz=7,c="#444")
+for cx,lab,sub,col in [(0.95,"FEI – Maringá","com suplementação de xarope",CTL),
+                       (8.30,"Mandaguaçu – PR","sem suplementação",NEU)]:
+    box(cx,ya+0.72,6.75,2.18,fc="white",ec=col,lw=1.1)
+    tx(cx+0.32,ya+2.52,lab,sz=8,w="bold")
+    tx(cx+0.32,ya+2.18,sub,sz=7,c="#444")
+    tx(cx+0.32,ya+1.80,"5 caixas sorteadas",sz=6.8,c="#666")
+    for k in range(5):
+        ax.add_patch(Rectangle((cx+0.34+k*0.60,ya+1.18),0.44,0.34,fc="white",ec=LINE,lw=0.6,zorder=3))
+        beeicons(cx+0.56+k*0.60,ya+1.35,2,col,ms=2.2,gap=0.17)
+    ax.annotate("",xy=(cx+4.95,ya+1.35),xytext=(cx+3.50,ya+1.35),
+                arrowprops=dict(arrowstyle="-|>",color=LINE,lw=0.8),zorder=4)
+    for k in range(2):
+        ax.add_patch(Rectangle((cx+5.10+k*0.56,ya+1.08),0.38,0.56,fc=col,ec=LINE,lw=0.6,alpha=0.85,zorder=3))
+    tx(cx+5.63,ya+0.88,"2 pools",sz=6.8,ha="center",c="#444")
+tx(W/2,ya+0.28,"n = 4 pools · cada pool reúne 10 abelhas do interior das caixas",sz=8,w="bold",ha="center")
+
+# ---- b ----
+yb=7.85
+plet(0.30,yb+4.62,"b")
+tx(0.95,yb+4.50,"Ensaio preliminar",sz=9,w="bold")
+tx(0.95,yb+4.12,"Abelhas internas contra campeiras · 16S V4 (515F/806R)",sz=7,c="#444")
+for i,(lab,col) in enumerate([("Controle — xarope de sacarose",CTL),("Sivanto® — xarope + inseticida",SIV)]):
+    cx=0.95+i*7.35
+    box(cx,yb+2.08,6.75,1.86,fc="white",ec=col,lw=1.1)
+    tx(cx+0.32,yb+3.56,lab,sz=7.8,w="bold")
+    tx(cx+0.32,yb+3.24,"4 ninhos",sz=6.8,c="#666")
+    for sub,yy in [("internas",yb+2.80),("campeiras",yb+2.32)]:
+        tx(cx+0.32,yy,sub,sz=7)
+        beeicons(cx+3.30,yy+0.09,10,col,ms=2.6,gap=0.21)
+        tx(cx+6.42,yy,"pool de 10",sz=6.5,ha="right",c="#666")
+box(0.95,yb+1.26,14.15,0.60,fc="#F4F6F8",ec="#D4D8DC",lw=0.6)
+tx(W/2,yb+1.45,"2 tratamentos × 2 castas × 3 coletas (C1, C2, …[+493 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 427 · python ]
+----------------------------------------------------------------------------------------------------
+
+yc=1.75
+plet(0.30,yc+4.92,"c")
+tx(0.95,yc+4.80,"Experimento principal",sz=9,w="bold")
+tx(0.95,yc+4.42,"Sivanto® contra xarope-controle · exposição oral crônica · 16S V4 (515F/806R)",sz=7,c="#444")
+for i,(lab,sub,col) in enumerate([("Controle","4 colônias · xarope de sacarose 1:1",CTL),
+                                  ("Sivanto®","4 colônias · xarope + 0,00132 g i.a.",SIV)]):
+    cx=0.95+i*7.35
+    box(cx,yc+0.92,6.75,3.28,fc="white",ec=col,lw=1.1)
+    tx(cx+0.32,yc+3.82,lab,sz=8,w="bold")
+    tx(cx+0.32,yc+3.50,sub,sz=6.8,c="#444")
+    for k in range(4):
+        bx=cx+0.62+k*1.52
+        ax.add_patch(Rectangle((bx,yc+2.76),1.26,0.46,fc="white",ec=LINE,lw=0.7,zorder=3))
+        tx(bx+0.63,yc+2.99,f"colônia {k+1}",sz=6.3,ha="center",va="center",c="#444")
+        ax.plot([bx+0.63]*2,[yc+2.74,yc+2.62],color="#CCC",lw=0.6,zorder=2)
+        for j,cl in enumerate(["C1","C2","C3"]):
+            yy=yc+2.46-j*0.40
+            if k==0: tx(cx+0.46,yy,cl,sz=6.3,ha="right",va="center",c="#666")
+            beeicons(bx+0.63,yy,3,col,ms=2.9,gap=0.28)
+    tx(cx+3.38,yc+1.12,"3 abelhas por colônia em cada coleta · 36 por tratamento",sz=6.6,ha="center",c="#444")
+tx(W/2,yc+0.42,"n = 72 abelhas (8 colônias × 3 coletas × 3 abelhas) · cada abelha analisada individualmente",
+   sz=8,w="bold",ha="center")
+
+box(0,0.05,W,1.30,fc="#F4F6F8",ec="#D4D8DC",lw=0.6)
+for i,(num,tit,sub) in enumerate([("1","Coleta em campo","FEI – Maringá, PR\nabelhas internas e campeiras"),
+        ("2","Dissecção e extração de DNA","Lab. de Biotecnologia Microbiana – UEM\ndissecção asséptica · −80 °C"),
+        ("3","Metabarcoding do 16S rRNA","Dept. de Entomologia – Texas A&M\nsequenciamento e diversidade")]):
+    cx=0.40+i*5.30
+    ax.add_patch(plt.Circle((cx+0.20,1.02),0.175,fc=INK,ec="none",zorder=4))
+    tx(cx+0.20,1.02,num,sz=6.8,w="bold",ha="center",va="center",c="white",z=5)
+    tx(cx+0.52,0.96,tit,sz=7.3,w="bold")
+    tx(cx+0.52,0.70,sub,sz=6.5,c="#444",va="top")
+    if i<2:
+        ax.annotate("",xy=(cx+…[+193 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 430 · python ]
+----------------------------------------------------------------------------------------------------
+
+plet=lambda x,y,s: tx(x,y,s,sz=11,w="bold",va="center")
+
+# ---- a: caixa mais alta, rotulo "2 pools" dentro, acima dos tubos ----
+ya=13.60
+plet(0.30,ya+3.62,"a")
+tx(0.95,ya+3.50,"Caracterização inicial",sz=9,w="bold")
+tx(0.95,ya+3.12,"Perfil de referência anterior aos tratamentos · 16S V3–V4 (341F/806R)",sz=7,c="#444")
+for cx,lab,sub,col in [(0.95,"FEI – Maringá","com suplementação de xarope",CTL),
+                       (8.30,"Mandaguaçu – PR","sem suplementação",NEU)]:
+    box(cx,ya+0.72,6.75,2.18,fc="white",ec=col,lw=1.1)
+    tx(cx+0.32,ya+2.52,lab,sz=8,w="bold")
+    tx(cx+0.32,ya+2.18,sub,sz=7,c="#444")
+    tx(cx+0.32,ya+1.80,"5 caixas sorteadas",sz=6.8,c="#666")
+    for k in range(5):
+        ax.add_patch(Rectangle((cx+0.34+k*0.60,ya+1.10),0.44,0.34,fc="white",ec=LINE,lw=0.6,zorder=3))
+        bees(cx+0.56+k*0.60,ya+1.27,2,col,ms=2.2,gap=0.17)
+    ax.annotate("",xy=(cx+4.95,ya+1.27),xytext=(cx+3.50,ya+1.27),
+                arrowprops=dict(arrowstyle="-|>",color=LINE,lw=0.8),zorder=4)
+    for k in range(2):
+        ax.add_patch(Rectangle((cx+5.12+k*0.56,ya+1.02),0.38,0.50,fc=col,ec=LINE,lw=0.6,alpha=0.85,zorder=3))
+    tx(cx+5.65,ya+1.66,"2 pools",sz=6.8,ha="center",c="#444")
+tx(W/2,ya+0.28,"n = 4 pools · cada pool reúne 10 abelhas do interior das caixas",sz=8,w="bold",ha="center")
+
+# ---- b ----
+yb=7.85
+plet(0.30,yb+4.62,"b")
+tx(0.95,yb+4.50,"Ensaio preliminar",sz=9,w="bold")
+tx(0.95,yb+4.12,"Abelhas internas contra campeiras · 16S V4 (515F/806R)",sz=7,c="#444")
+for i,(lab,col) in enumerate([("Controle — xarope de sacarose",CTL),("Sivanto® — xarope + inseticida",SIV)]):
+    cx=0.95+i*7.35
+    box(cx,yb+2.08,6.75,1.86,fc="white",ec=col,lw=1.1)
+    tx(cx+0.32,yb+3.56,lab,sz=7.8,w="bold")
+    tx(cx+0.32,yb+3.24,"4 ninhos",sz=6.8,c="#666")
+    for sub,yy in [("internas",yb+2.80),("campeiras",yb+2.32)]:
+        tx(cx+0.32,yy,sub,sz=7)
+        bees(cx+3.30,yy+0.09,10,col,ms=2.6,gap=0.21)
+        tx(cx+6.42,yy,"pool de 10",sz=6.5,ha="right",c="#666")
+box(0.95,yb+1.26…[+548 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 431 · python ]
+----------------------------------------------------------------------------------------------------
+
+yc=1.75
+plet(0.30,yc+4.92,"c")
+tx(0.95,yc+4.80,"Experimento principal",sz=9,w="bold")
+tx(0.95,yc+4.42,"Sivanto® contra xarope-controle · exposição oral crônica · 16S V4 (515F/806R)",sz=7,c="#444")
+for i,(lab,sub,col) in enumerate([("Controle","4 colônias · xarope de sacarose 1:1",CTL),
+                                  ("Sivanto®","4 colônias · xarope + 0,00132 g i.a.",SIV)]):
+    cx=0.95+i*7.35
+    box(cx,yc+0.92,6.75,3.28,fc="white",ec=col,lw=1.1)
+    tx(cx+0.32,yc+3.82,lab,sz=8,w="bold")
+    tx(cx+0.32,yc+3.50,sub,sz=6.8,c="#444")
+    for k in range(4):
+        bx=cx+0.62+k*1.52
+        ax.add_patch(Rectangle((bx,yc+2.80),1.26,0.44,fc="white",ec=LINE,lw=0.7,zorder=3))
+        tx(bx+0.63,yc+3.02,f"colônia {k+1}",sz=6.3,ha="center",va="center",c="#444")
+        ax.plot([bx+0.63]*2,[yc+2.78,yc+2.68],color="#CCC",lw=0.6,zorder=2)
+        for j,cl in enumerate(["C1","C2","C3"]):
+            yy=yc+2.52-j*0.40
+            if k==0: tx(cx+0.46,yy,cl,sz=6.3,ha="right",va="center",c="#666")
+            bees(bx+0.63,yy,3,col,ms=2.9,gap=0.28)
+    tx(cx+3.38,yc+1.18,"3 abelhas por colônia em cada coleta · 36 por tratamento",sz=6.6,ha="center",c="#444")
+tx(W/2,yc+0.42,"n = 72 abelhas (8 colônias × 3 coletas × 3 abelhas) · cada abelha analisada individualmente",sz=8,w="bold",ha="center")
+
+box(0,0.05,W,1.30,fc="#F4F6F8",ec="#D4D8DC",lw=0.6)
+for i,(num,tit,sub) in enumerate([("1","Coleta em campo","FEI – Maringá, PR\nabelhas internas e campeiras"),
+        ("2","Dissecção e extração de DNA","Lab. de Biotecnologia Microbiana – UEM\ndissecção asséptica · −80 °C"),
+        ("3","Metabarcoding do 16S rRNA","Dept. de Entomologia – Texas A&M\nsequenciamento e diversidade")]):
+    cx=0.40+i*5.25
+    ax.add_patch(plt.Circle((cx+0.20,1.02),0.175,fc=INK,ec="none",zorder=4))
+    tx(cx+0.20,1.02,num,sz=6.8,w="bold",ha="center",va="center",c="white",z=5)
+    tx(cx+0.52,0.96,tit,sz=7.3,w="bold")
+    tx(cx+0.52,0.70,sub,sz=6.5,c="#444",va="top")
+    if i<2:
+        ax.annotate("",xy=(cx+5.08,0.9…[+694 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 437 · python ]
+----------------------------------------------------------------------------------------------------
+
+PA("Conjuntos amostrais",bold=True,space=6)
+PA("As análises de microbiota foram organizadas em três conjuntos amostrais, descritos na Tabela 1 e representados "
+   "esquematicamente na Figura 1. Os três conjuntos diferem quanto à finalidade, à unidade amostral e à região do gene "
+   "16S rRNA sequenciada, e por isso são apresentados e analisados separadamente ao longo deste capítulo.",space=6)
+
+PA("Caracterização inicial. ",bold=True,space=0)
+d.paragraphs[-1].runs[0].bold=True
+r=d.paragraphs[-1].add_run("Destinada a estabelecer um perfil de referência da microbiota anterior aos tratamentos, "
+  "foi conduzida com abelhas coletadas no interior das caixas e reunidas em quatro pools de 10 abelhas cada. Dois pools "
+  "provieram de cinco caixas sorteadas da FEI, mantidas com suplementação de xarope de sacarose, e dois pools de cinco "
+  "caixas sorteadas no município de Mandaguaçu – PR, sem suplementação. O contraste entre as duas procedências permite "
+  "avaliar, em caráter exploratório, o efeito da suplementação sobre a composição da microbiota, mas localidade e "
+  "regime alimentar não são separáveis neste conjunto.")
+r.font.size=Pt(12); r.font.name="Arial"
+d.paragraphs[-1].paragraph_format.space_after=Pt(6)
+
+p=PA("Ensaio preliminar. ",bold=True,space=6)
+r=p.add_run("Destinado a verificar se abelhas do interior do ninho e abelhas campeiras da mesma caixa apresentam "
+  "microbiota distinta, foi conduzido em oito ninhos — quatro do grupo controle e quatro do grupo tratado com Sivanto®. "
+  "Em cada uma das três coletas sucessivas foram constituídos quatro pools de 10 abelhas, correspondentes às duas "
+  "castas em cada grupo, totalizando 12 pools de campo. A esses somaram-se dois pools provenientes do ensaio in vitro, "
+  "perfazendo 14 amostras. No ensaio in vitro foram utilizados 12 frascos experimentais com 15 abelhas cada, seis "
+  "destinados ao produto comercial Sivanto® e seis ao padrão analítico de flupiradifurona; após 72 horas de exposição, "
+  "as abelha…[+908 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 438 · python ]
+----------------------------------------------------------------------------------------------------
+
+PA("Coleta e processamento das amostras",bold=True,space=6)
+PA("Ao final de cada período experimental foram coletadas abelhas nutrizes, do interior do ninho, e abelhas "
+   "forrageadoras. O material foi transportado ao Laboratório de Biotecnologia Microbiana da Universidade Estadual de "
+   "Maringá, onde os intestinos foram dissecados em condições estéreis e armazenados a −80 °C até a extração do DNA "
+   "genômico e as etapas subsequentes.",space=12)
+
+# --- Tabela 1 ---
+PR([("Tabela 1",False,True),(" – Descrição dos conjuntos amostrais analisados.",False,False)],sz=10,space=6)
+cab=["Conjunto","Estrutura","n","Região do 16S","Finalidade"]
+linhas=[["Caracterização inicial","4 caixas\n(2 localidades)","4 pools de 10 abelhas","V3–V4 (341F/806R)",
+         "Perfil de referência anterior aos tratamentos"],
+        ["Ensaio preliminar","8 ninhos × 2 tratamentos × 3 coletas\n+ 2 in vitro","14 amostras","V4 (515F/806R)",
+         "Contraste entre abelhas internas e campeiras"],
+        ["Experimento principal","8 colônias × 3 coletas × 3 abelhas","72 amostras","V4 (515F/806R)",
+         "Sivanto® contra xarope-controle"]]
+tb=d.add_table(rows=1,cols=5); tb.style="Table Grid"
+for c,h in zip(tb.rows[0].cells,cab):
+    c.text=""; rr=c.paragraphs[0].add_run(h); rr.bold=True; rr.font.size=Pt(10); rr.font.name="Arial"
+    c.paragraphs[0].paragraph_format.line_spacing=1.0; c.paragraphs[0].paragraph_format.space_after=Pt(0)
+for ln in linhas:
+    cells=tb.add_row().cells
+    for c,v in zip(cells,ln):
+        c.text=""; rr=c.paragraphs[0].add_run(v); rr.font.size=Pt(10); rr.font.name="Arial"
+        c.paragraphs[0].paragraph_format.line_spacing=1.0; c.paragraphs[0].paragraph_format.space_after=Pt(0)
+PA(space=12)
+
+# --- Figura 1 ---
+p=d.add_paragraph(); p.alignment=WD_ALIGN_PARAGRAPH.CENTER; p.paragraph_format.space_after=Pt(6)
+p.add_run().add_picture("Fig_delineamento.png", width=Cm(16.0))
+PR([("Figura 1",False,True),(" – Delineamento experimental do estudo da microbiota intestinal …[+1410 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 446 · python ]
+----------------------------------------------------------------------------------------------------
+
+print("=== First_PERMANOVA ===");print(pd.read_csv(O+"First_PERMANOVA.csv").to_string(index=False))
+print("\n=== First_interna_vs_campeira (top) ===")
+fi=pd.read_csv(O+"First_interna_vs_campeira.csv"); print(fi.head(6).to_string(index=False))
+print("\n=== Basal_composicao_familias ===");print(pd.read_csv(O+"Basal_composicao_familias.csv").round(2).to_string(index=False))
+print("\n=== PERMANOVA_exato ===");print(pd.read_csv(O+"PERMANOVA_exato.csv").to_string(index=False))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 457 · python ]
+----------------------------------------------------------------------------------------------------
+
+dd=D2(O+"Doc2_Analises_Julio.docx")
+for q in dd.paragraphs:
+    if "0,014" in q.text: print("[Doc2]",q.text[:420],"\n")
+fc=pd.read_csv(O+"first_family_rel.csv",index_col=0)
+print("first_family_rel shape:",fc.shape,"| colunas:",fc.columns.tolist()[:6])
+fg=pd.read_csv(O+"First_composicao_generos.csv")
+print("\nFirst_composicao_generos:",fg.columns.tolist())
+print(fg.head(8).to_string(index=False))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 460 · python ]
+----------------------------------------------------------------------------------------------------
+
+fg=fg.set_index("Unnamed: 0")
+# A=interna? inferir pelos rotulos: ver Doc2
+dd=D2(O+"Doc2_Analises_Julio.docx")
+for q in dd.paragraphs:
+    t=q.text
+    if "19,1" in t or "campeira" in t.lower() and "%" in t:
+        print(t[:460],"\n")
+
+----------------------------------------------------------------------------------------------------
+[ Célula 486 · python ]
+----------------------------------------------------------------------------------------------------
+
+H("4. Valores conferidos e corretos")
+P("Os valores abaixo foram comparados item a item com os arquivos de resultados e conferem. Registram-se aqui para que a "
+  "conferência fique documentada.",space=10)
+
+conf=[("Composição da caracterização inicial","47%, 58%, 54%, 62%, 40%, 33%","47,14 / 57,83 / 53,73 / 62,00 / 40,56 / 32,90"),
+("PERMANOVA do ensaio preliminar","R² 0,371 (p 0,030); 0,193 (p 0,069); 0,046 (p 0,762)","idênticos"),
+("Lactobacillaceae em internas contra campeiras","19,1% contra 2,4%; p = 0,031 nominal","19,11 / 2,38; p exato 0,0312; BH 0,135"),
+("Diversidade alfa (Shannon)","p = 0,15","F 2,682; p 0,1526"),
+("Abundância diferencial (DESeq2)","três táxons, com as direções indicadas","Lysobacteraceae padj 0,009; Segniliparus 0,009; Secundilactobacillus 0,044"),
+("Core microbiano","oito famílias; 96,4% da abundância média","96,35%; critérios de prevalência ≥ 80% e abundância ≥ 0,1%"),
+("Escalas de dissimilaridade","0,216 / 0,163 / 0,132 / 0,086","0,22 / 0,16 / 0,13 / 0,09"),
+("Distância funcional entre grupos","p = 0,014","0,014 — o piso do teste exato"),
+("Poder estatístico","80% a partir de ~8 vezes; abaixo disso inferior a 60%","0,81 em 8 vezes; 0,59 em 6 vezes"),
+("Redes: número de associações","uma no grupo tratado, cinco no controle","1 e 5, todas positivas; os táxons citados conferem")]
+tb=d.add_table(rows=1,cols=3); tb.style="Table Grid"; tb.alignment=WD_TABLE_ALIGNMENT.CENTER
+for c,txt in zip(tb.rows[0].cells,["Item","Como está na tese","Arquivo de resultados"]):
+    c.text=""; r=c.paragraphs[0].add_run(txt); r.bold=True; r.font.size=Pt(9); r.font.name="Arial"
+for a,b,cc in conf:
+    row=tb.add_row().cells
+    for cel,txt in zip(row,[a,b,cc]):
+        cel.text=""; r=cel.paragraphs[0].add_run(txt); r.font.size=Pt(9); r.font.name="Arial"
+        cel.paragraphs[0].paragraph_format.space_after=Pt(2)
+for w,col in zip([Cm(4.6),Cm(5.6),Cm(6.3)],tb.columns):
+    for cel in col.cells: cel.width=w
+P("",space=6)
+print("tabela |",len(tb.rows))

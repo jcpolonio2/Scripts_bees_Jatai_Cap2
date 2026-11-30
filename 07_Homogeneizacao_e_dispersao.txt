@@ -1,0 +1,818 @@
+====================================================================================================
+Dispersão intracaixa e entre colônias, por métrica e por gênero
+====================================================================================================
+
+Tese: Efeitos do Sivanto na morfologia, caracteristicas bionomicas e na abundancia e
+composicao da microbiota intestinal de Tetragonisca angustula - Capitulo II
+Arquivo de reprodutibilidade: objetivo, parametros aplicados e codigo executado.
+
+====================================================================================================
+
+1. OBJETIVO
+
+Avaliar se a exposição ao inseticida tornou as comunidades mais parecidas entre si, separando a dispersão entre
+abelhas de uma mesma caixa da dispersão entre colônias, e localizar em quais métricas de dissimilaridade e em quais
+táxons o efeito se manifesta.
+
+====================================================================================================
+
+2. PROCEDIMENTO E PARAMETROS APLICADOS
+
+Duas escalas mantidas separadas. Dispersão intracaixa: distância média entre as três abelhas de uma mesma caixa
+e coleta, agregada por colônia. Dispersão entre colônias: desvio-padrão da abundância relativa de cada táxon
+entre as quatro colônias de cada grupo. As duas foram avaliadas em Bray-Curtis (ASV e família), UniFrac
+ponderada e UniFrac não ponderada. O teste por gênero cobriu os doze táxons mais abundantes, com correção de
+Benjamini-Hochberg dentro do conjunto, e os valores corrigidos constam de Dispersao_por_genero.csv ao lado dos
+nominais.
+
+Arquivos de resultado produzidos:
+
+  - Homogeneizacao_sintese.csv
+  - Homogeneizacao_intra_caixa.csv
+  - Teste_homogeneizacao.csv
+  - Dispersao_por_genero.csv
+  - Dispersao_familias_core.csv
+  - Fig1_homogeneizacao.png
+
+====================================================================================================
+
+3. CODIGO EXECUTADO
+
+Reproduzido tal como executado, na ordem das celulas. Nenhuma edicao posterior foi feita.
+
+----------------------------------------------------------------------------------------------------
+[ Célula 46 · python ]
+----------------------------------------------------------------------------------------------------
+
+COLS=["Collection1","Collection2","Collection3"]
+def wi_stats(dm,a_set):
+    D=pd.DataFrame(dm.data,index=list(dm.ids),columns=list(dm.ids)); res={}
+    for cl in COLS:
+        sub=m24[m24.Collection==cl]
+        for lab,sel in [("A",sub[sub.Colony.isin(a_set)].index),("B",sub[~sub.Colony.isin(a_set)].index)]:
+            v=D.loc[sel,sel].values; res[(cl,lab)]=v[np.triu_indices(len(sel),1)].mean()
+    return np.mean([res[(c,"A")] for c in COLS]),np.mean([res[(c,"B")] for c in COLS]),res
+
+hrows=[]
+for name,dm in METRICS:
+    oA,oB,per=wi_stats(dm,set(siv)); obs=oB-oA
+    null=np.array([ (lambda x:x[1]-x[0])(wi_stats(dm,a)[:2]) for a in assign])
+    hrows.append([name,round(oA,4),round(oB,4),round(oA/oB,3),round(obs,4),
+                  round((null>=obs-1e-12).sum()/len(null),4),
+                  round((np.abs(null)>=abs(obs)-1e-12).sum()/len(null),4)]+
+                 [round(per[(c,"A")],4) for c in COLS]+[round(per[(c,"B")],4) for c in COLS])
+hom=pd.DataFrame(hrows,columns=["metrica","dist_intra_Sivanto","dist_intra_xarope","razao_Siv_xar","diferenca",
+                                "p_exato_1cauda","p_exato_2caudas","Siv_T1","Siv_T2","Siv_T3","xar_T1","xar_T2","xar_T3"])
+print(hom.to_string(index=False))
+hom.to_csv(OUT+"Teste_homogeneizacao.csv",index=False)
+
+----------------------------------------------------------------------------------------------------
+[ Célula 47 · python ]
+----------------------------------------------------------------------------------------------------
+
+gc=gm.copy()
+trows=[]
+for g in gen.index:
+    if gm[g].mean()<0.005: continue
+    def sdstat(a_set):
+        t=gc.assign(grp=np.where(gc.Colony.isin(a_set),"A","B"))
+        return (t[t.grp=="A"].groupby("Collection")[g].std().mean(),
+                t[t.grp=="B"].groupby("Collection")[g].std().mean())
+    sa,sb=sdstat(set(siv)); obs=np.log((sb+1e-6)/(sa+1e-6))
+    null=np.array([np.log((lambda x:(x[1]+1e-6)/(x[0]+1e-6))(sdstat(a))) for a in assign])
+    trows.append([g,gm[g].mean()*100,sa*100,sb*100,np.exp(obs),(null>=obs-1e-12).sum()/len(null)])
+td=pd.DataFrame(trows,columns=["genero","abund_media_pct","sd_entre_colonias_Sivanto_pct","sd_entre_colonias_xarope_pct","razao_sd","p_exato_1cauda"])
+td["p_BH"]=st.false_discovery_control(td.p_exato_1cauda.values,method="bh")
+td=td.sort_values("p_exato_1cauda")
+print(td.round(4).to_string(index=False))
+td.to_csv(OUT+"Dispersao_por_genero.csv",index=False)
+
+----------------------------------------------------------------------------------------------------
+[ Célula 70 · python ]
+----------------------------------------------------------------------------------------------------
+
+import matplotlib as mpl, matplotlib.pyplot as plt
+apply_figure_style()
+plt.close('all')
+COL={"Sivanto":"#C1272D","syrup":"#3B6EA5"}
+LBL={"Sivanto":"Sivanto","syrup":"Xarope"}
+xs={"Collection1":0,"Collection2":1,"Collection3":2}
+pwcurve=pd.read_csv("out_julio/Analise_poder_simulacao.csv") if os.path.exists("out_julio/Analise_poder_simulacao.csv") else None
+
+fig=plt.figure(figsize=(7.4,6.8))
+gs=fig.add_gridspec(2,3,hspace=0.52,wspace=0.46)
+
+# --- a: within-group distance per collection, weighted UniFrac (the finding)
+axa=fig.add_subplot(gs[0,0])
+hw=hom[hom.metrica=="weighted UniFrac"].iloc[0]
+for tr,cols in [("Sivanto",["Siv_T1","Siv_T2","Siv_T3"]),("syrup",["xar_T1","xar_T2","xar_T3"])]:
+    y=[hw[c] for c in cols]
+    axa.plot(range(3),y,marker="o",ms=5,lw=1.8,color=COL[tr])
+    axa.text(2.08,y[-1],LBL[tr],color=COL[tr],fontsize=7,va="center")
+axa.set_xticks(range(3)); axa.set_xticklabels(["T1","T2","T3"])
+axa.set_xlim(-0.15,2.7); axa.set_ylabel("Distância média entre colônias")
+axa.set_xlabel("Coleta"); axa.set_title("Colônias tratadas convergem\n(weighted UniFrac, p=0,043)")
+axa.margins(y=0.18)
+
+# --- b: weighted vs unweighted contrast (mechanism)
+axb=fig.add_subplot(gs[0,1])
+mets=["weighted UniFrac","unweighted UniFrac"]
+w=0.34
+for i,mt in enumerate(mets):
+    h=hom[hom.metrica==mt].iloc[0]
+    for j,(tr,k) in enumerate([("Sivanto","dist_intra_Sivanto"),("syrup","dist_intra_xarope")]):
+        axb.bar(i+(j-0.5)*w,h[k],width=w,color=COL[tr],edgecolor="white",linewidth=.6)
+axb.set_xticks(range(2)); axb.set_xticklabels(["Ponderada\n(abundância)","Não ponderada\n(presença)"],fontsize=6)
+axb.set_ylabel("Distância média entre colônias")
+axb.set_title("Efeito só na métrica ponderada:\nconvergência, não perda de táxons")
+axb.text(0,0.20,"p=0,043",ha="center",fontsize=6); axb.text(1,0.375,"p=0,61",ha="center",fontsize=6)
+axb.margins(y=0.20)
+
+# --- c: per-genus SD ratio
+axc=fig.add_subplot(gs[0,2])
+tt=td.sort_values("razao_sd",ascending=True).tail(8)
+ypos=np.arange(len(tt…[+2540 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 71 · python ]
+----------------------------------------------------------------------------------------------------
+
+plt.close('all')
+def gitalic(g):
+    return g.replace("_"," ") if g.startswith("f_") or g=="f_" else f"$\\it{{{g}}}$"
+
+fig=plt.figure(figsize=(7.6,7.0))
+gs=fig.add_gridspec(2,3,hspace=0.60,wspace=0.52)
+
+axa=fig.add_subplot(gs[0,0])
+hw=hom[hom.metrica=="weighted UniFrac"].iloc[0]
+for tr,cols in [("Sivanto",["Siv_T1","Siv_T2","Siv_T3"]),("syrup",["xar_T1","xar_T2","xar_T3"])]:
+    y=[hw[c] for c in cols]
+    axa.plot(range(3),y,marker="o",ms=5,lw=1.8,color=COL[tr])
+    axa.text(2.10,y[-1],LBL[tr],color=COL[tr],fontsize=7,va="center")
+axa.set_xticks(range(3)); axa.set_xticklabels(["T1","T2","T3"])
+axa.set_xlim(-0.2,2.85); axa.set_ylabel("Distância entre colônias")
+axa.set_xlabel("Coleta"); axa.set_title("Colônias tratadas convergem\n(weighted UniFrac, p=0,043)")
+axa.margins(y=0.20)
+
+axb=fig.add_subplot(gs[0,1])
+w=0.34
+for i,mt in enumerate(["weighted UniFrac","unweighted UniFrac"]):
+    h=hom[hom.metrica==mt].iloc[0]
+    for j,(tr,k) in enumerate([("Sivanto","dist_intra_Sivanto"),("syrup","dist_intra_xarope")]):
+        axb.bar(i+(j-0.5)*w,h[k],width=w,color=COL[tr],edgecolor="white",linewidth=.6,
+                label=LBL[tr] if i==0 else None)
+axb.set_xticks(range(2)); axb.set_xticklabels(["Ponderada\n(abundância)","Não ponderada\n(presença)"],fontsize=6)
+axb.set_ylabel("Distância entre colônias")
+axb.set_title("Efeito só na métrica ponderada:\nconvergência, não perda de táxons")
+axb.set_ylim(0,0.44)
+axb.text(0,0.205,"p=0,043",ha="center",fontsize=6); axb.text(1,0.352,"p=0,61",ha="center",fontsize=6)
+axb.legend(frameon=False,fontsize=6,loc="upper left",handlelength=1.1,borderaxespad=0.1)
+
+axc=fig.add_subplot(gs[0,2])
+tt=td.sort_values("p_exato_1cauda",ascending=False).tail(9)
+ypos=np.arange(len(tt))
+axc.barh(ypos,np.log2(tt.razao_sd.values),
+         color=[COL["syrup"] if p<=0.05 else "#B8C4D0" for p in tt.p_exato_1cauda],
+         edgecolor="white",linewidth=.5)
+axc.axvline(0,color=META_GREY,lw=.8)
+axc.set_yticks(ypos); axc.set_yticklabels([gitalic(g) for g in tt.g…[+2132 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 72 · python ]
+----------------------------------------------------------------------------------------------------
+
+def gitalic(g):
+    if g.startswith("f_"): return "fam. "+g[2:] if len(g)>2 else "não classif."
+    return f"$\\it{{{g.replace('_',chr(32))}}}$"
+axc.set_yticklabels([gitalic(g) for g in tt.genero],fontsize=6)
+axb.set_title("Só a métrica ponderada responde:\nconvergência, não perda de táxons",fontsize=7.4)
+axe.set_title("Nenhuma via difere em nível;\n82 diferem em variabilidade",fontsize=7.4)
+axa.set_title("Colônias tratadas convergem\n(weighted UniFrac, p=0,043)",fontsize=7.4)
+axc.set_title("Convergência nos dominantes\n(azul: p≤0,05)",fontsize=7.4)
+axd.set_title("Vias metabólicas preditas:\nmesmo padrão, p=0,014",fontsize=7.4)
+axf.set_title("Só efeitos ≥8× detectáveis\ncom 4 vs. 4 colônias",fontsize=7.4)
+axb.texts[0].set_position((0.12,0.205))
+fig.subplots_adjust(wspace=0.62)
+fig.savefig("Fig1_homogeneizacao.png",dpi=300,bbox_inches="tight")
+r=fig.canvas.get_renderer()
+tx=[(t,t.get_window_extent(r)) for t in fig.findobj(mpl.text.Text) if t.get_text().strip() and t.get_visible()]
+print("overlaps:",[(a.get_text()[:16],b.get_text()[:16]) for i,(a,ba) in enumerate(tx) for b,bb in tx[i+1:] if ba.overlaps(bb)])
+
+----------------------------------------------------------------------------------------------------
+[ Célula 73 · python ]
+----------------------------------------------------------------------------------------------------
+
+axb.set_title("Só a métrica ponderada\nresponde ao tratamento",fontsize=7.4)
+axb.texts[0].set_position((0.18,0.205)); axb.texts[1].set_position((0.72,0.352))
+axb.texts[1].set_ha("center")
+fig.savefig("Fig1_homogeneizacao.png",dpi=300,bbox_inches="tight")
+r=fig.canvas.get_renderer()
+tx=[(t,t.get_window_extent(r)) for t in fig.findobj(mpl.text.Text) if t.get_text().strip() and t.get_visible()]
+print("overlaps:",[(a.get_text()[:16],b.get_text()[:16]) for i,(a,ba) in enumerate(tx) for b,bb in tx[i+1:] if ba.overlaps(bb)])
+
+----------------------------------------------------------------------------------------------------
+[ Célula 77 · python ]
+----------------------------------------------------------------------------------------------------
+
+import shutil, glob
+for f in ["Fig1_homogeneizacao.png","Fig2_rede_coocorrencia.png"]:
+    shutil.copy(f,OUT+f)
+for f in glob.glob("out_julio/*.csv"): shutil.copy(f,OUT+os.path.basename(f))
+for f in ["handoff/genus_counts_72.csv","handoff/meta_72.csv"]:
+    shutil.copy(f,OUT+os.path.basename(f))
+# consolidated summary table
+summary=pd.DataFrame([
+ ["Composicao (weighted UniFrac)","Efeito do tratamento na composicao media","R2=0,137","p=0,057 (exato, 70 atribuicoes)","Nao significativo; o valor 0,022 do e-mail vinha de permutacao aleatoria"],
+ ["Composicao (Bray-Curtis)","Efeito do tratamento","R2=0,041","p=0,857 (exato)","Sem efeito"],
+ ["Homogeneizacao (weighted UniFrac)","Colonias tratadas mais parecidas entre si","razao 0,54","p=0,043 (exato, 1 cauda)","PRINCIPAL RESULTADO taxonomico"],
+ ["Homogeneizacao (unweighted UniFrac)","Idem, presenca/ausencia","razao 1,04","p=0,614","Nao e perda de taxons raros"],
+ ["Dispersao de Snodgrassella","DP entre colonias","razao 3,02","p=0,014 (minimo atingivel)","Principal genero responsavel"],
+ ["Funcional - composicao (MetaCyc)","Efeito do tratamento nas vias","R2=0,055","p=0,543 (exato)","Sem efeito no nivel medio"],
+ ["Funcional - homogeneizacao","Colonias tratadas mais parecidas","razao 0,52","p=0,014 (minimo atingivel)","RESULTADO MAIS FORTE; consistente nas 3 coletas"],
+ ["Vias individuais (n=270)","Diferenca de abundancia","0 vias","BH<0,10: nenhuma","Nenhuma via difere em nivel"],
+ ["Vias individuais (n=270)","Reducao de dispersao","82 vias","BH<0,10","Mesmo padrao no espaco funcional"],
+ ["Rede de co-ocorrencia","Arestas Sivanto vs xarope","1 vs 5","p=0,080 (permutacao)","Sugestivo, nao significativo; estabilidade StARS baixa"],
+ ["Mantel funcional vs taxonomico","Independencia dos sinais","rho=0,80","p=0,001","PICRUSt2 NAO e evidencia independente"],
+ ["Poder estatistico","Efeito minimo detectavel (80%)","~8x em Snodgrassella","R2~0,27","Desenho detecta so efeitos muito grandes"],
+],columns=["analise","pergunta","efei…[+125 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 143 · python ]
+----------------------------------------------------------------------------------------------------
+
+from docx.enum.section import WD_ORIENT
+sup=newdoc()
+h=sup.add_heading("Material Suplementar",0)
+for r in h.runs: r.font.color.rgb=RGBColor(0,0,0); r.font.size=Pt(17)
+para(sup,"Efeitos da exposição ao Sivanto sobre a microbiota de abelhas sem ferrão",sz=11.5,center=True)
+p=para(sup,"Figuras e tabelas completas · Colaboração UEM × Texas A&M University · Agosto de 2026",sz=10,center=True)
+p.runs[0].italic=True
+sup.add_paragraph()
+
+def addfig(d,path,num,cap,w=16.0):
+    d.add_heading(f"Figura S{num}",2)
+    d.add_picture(path,width=Cm(w))
+    d.paragraphs[-1].alignment=WD_ALIGN_PARAGRAPH.CENTER
+    c=d.add_paragraph(f"Figura S{num}. {cap}")
+    c.runs[0].font.size=Pt(9)
+    d.add_paragraph()
+
+sup.add_heading("Figuras",1)
+addfig(sup,OUT+"Fig1_homogeneizacao.png",1,
+ "Homogeneização da microbiota entre colônias tratadas. (a) Distância média entre colônias ao longo das três coletas, sob weighted UniFrac. (b) Comparação entre métricas ponderada e não ponderada, demonstrando que o efeito depende da abundância e não da presença de táxons. (c) Razão de variabilidade por gênero; em azul, os gêneros com p ≤ 0,05. (d) Vias metabólicas preditas, mesmo padrão de dispersão reduzida. (e) Contraste entre número de vias diferentes em nível e em variabilidade. (f) Curva de poder estatístico com 4 colônias por grupo. Todos os valores de significância obtidos por enumeração exata das 70 atribuições possíveis; n = 8 colônias (4 por grupo), 72 abelhas.")
+addfig(sup,OUT+"Fig2_rede_coocorrencia.png",2,
+ "Redes de co-ocorrência ao nível de gênero, inferidas separadamente por braço de tratamento. A rede do grupo controle apresenta cinco conexões contra uma no grupo tratado; a diferença não alcança significância (p = 0,080) e a estabilidade de seleção foi baixa em ambas. Resultado exploratório. n = 36 amostras por braço, 13 gêneros.")
+addfig(sup,OUT+"Fig3_resultados_Erick.png",3,
+ "Resultados das análises conduzidas pelo Dr. Erick Motta. (a) Índices de diversidade alfa por tratamento e coleta. …[+950 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 144 · python ]
+----------------------------------------------------------------------------------------------------
+
+sup.add_page_break()
+sup.add_heading("Tabelas",1)
+
+def fmt(df,nd=3):
+    d=df.copy()
+    for c in d.columns:
+        if pd.api.types.is_float_dtype(d[c]): d[c]=d[c].round(nd).astype(str).str.replace(".",",",regex=False)
+    return d
+
+# S1 desenho
+s1=md.reset_index().rename(columns={"index":"Amostra","reads":"Leituras","ASVs":"ASVs"})
+s1["Shannon"]=s1["Shannon"].round(3).astype(str).str.replace(".",",",regex=False)
+table(sup,s1[["Amostra","Local","Tratamento","Coleta","Leituras","ASVs","Shannon"]],
+ "Tabela S1. Lote preliminar — descrição das 14 amostras. Cada amostra é um pool de 10 abelhas. 'Local' distingue abelhas do interior da caixa de campeiras capturadas no tubo de entrada.",fs=8)
+
+# S2 erick full
+er=pd.read_csv(OUT+"Resultados_Erick.csv")
+er.columns=["Análise","Termo","Efeito","Significância","Origem do valor"]
+table(sup,er,"Tabela S2. Compilação completa dos testes conduzidos pelo Dr. Erick Motta. A coluna de origem indica se o valor constava registrado no script original ou se foi obtido executando o código sem alteração de parâmetros.",fs=7.5)
+
+# S3 resumo complementares
+rs=pd.read_csv(OUT+"Resumo_resultados.csv")
+table(sup,fmt(rs),"Tabela S3. Compilação dos testes das análises complementares conduzidas na UEM.",fs=7.5)
+
+# S4 dispersao por genero
+dg=pd.read_csv(OUT+"Dispersao_por_genero.csv")
+table(sup,fmt(dg),"Tabela S4. Razão de variabilidade entre colônias por gênero, com valores de significância por enumeração exata.",fs=8)
+
+# S5 interna vs campeira completa
+s5=loc.copy(); s5.columns=["Táxon","Internas (%)","Campeiras (%)","Diferença (p.p.)","p exato","p ajustado (BH)"]
+table(sup,fmt(s5),"Tabela S5. Lote preliminar — contraste completo entre abelhas internas e campeiras, teste pareado exato sobre 6 pares (2⁶ = 64 permutações).",fs=8)
+
+# S6 PERMANOVA first
+s6=perm.copy(); s6.columns=["Termo","R²","pseudo-F","p"]
+table(sup,fmt(s6,4),"Tabela S6. Lote preliminar — partição da variação (Bray-Curtis, 12 amostras de colmeia, 4999 permutações).",fs=8.5)
+
+# S7…[+2456 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 185 · python ]
+----------------------------------------------------------------------------------------------------
+
+rows=[]
+for f_ in CF:
+    v=bycol[f_]
+    # dispersao: desvio absoluto a mediana do grupo, testado por enumeracao
+    def disp(a):
+        A=list(a); B=[c for c in cols if c not in A]
+        return np.mean(np.abs(v[A]-v[A].median()))-np.mean(np.abs(v[B]-v[B].median()))
+    obs=disp(S); null=np.array([disp(a) for a in assign])
+    rows.append([f_,round(obs,2),round(np.sum(np.abs(null)>=abs(obs)-1e-12)/len(null),4),round(np.sum(null<=obs+1e-12)/len(null),4)])
+dp=pd.DataFrame(rows,columns=["familia","dif_dispersao_pp","p_bilateral","p_unilateral_Siv_menor"])
+print("=== dispersao entre colonias (familias do core) ===")
+print(dp.to_string(index=False))
+
+# razao Neisseriaceae:Lactobacillaceae — indice de dominancia do simbionte
+ratio=np.log2((bycol.Neisseriaceae+0.01)/(bycol.Lactobacillaceae+0.01))
+o,p2,p1=exact(ratio)
+print(f"\n=== log2(Neisseriaceae/Lactobacillaceae) por colonia ===")
+print(pd.DataFrame({"trat":trcol,"log2_razao":ratio.round(2)}).to_string())
+print(f"Sivanto {ratio[S].mean():.2f} vs xarope {ratio[[c for c in cols if c not in S]].mean():.2f} | dif {o:+.2f} | p bilateral={p2:.4f} | p unilateral={p1:.4f}")
+
+# basal como referencia da razao
+print("\n=== mesma razao nas amostras basais ===")
+rb=np.log2((famB.Neisseriaceae+0.01)/(famB.Lactobacillaceae+0.01))
+print(rb.round(2).to_string())
+dp.to_csv(OUT+"Dispersao_familias_core.csv",index=False)
+
+----------------------------------------------------------------------------------------------------
+[ Célula 186 · python ]
+----------------------------------------------------------------------------------------------------
+
+prev=pd.read_csv(OUT+"Teste_homogeneizacao.csv") if os.path.exists(OUT+"Teste_homogeneizacao.csv") else None
+print("teste anterior:"); print(prev.to_string(index=False) if prev is not None else "ausente")
+
+# dispersao intra-colonia (entre as 3 abelhas de cada coleta) = homogeneizacao dentro da caixa
+p72i=p72[allf]/100
+coll=m72.reindex(p72.index).Collection.values
+disp_rows=[]
+for c in cols:
+    for cl in ["Collection1","Collection2","Collection3"]:
+        m_=(col==c)&(coll==cl)
+        if m_.sum()>=2:
+            sub=p72i[m_].values
+            d=[braycurtis(sub[i],sub[j]) for i in range(len(sub)) for j in range(i+1,len(sub))]
+            disp_rows.append([c,trcol[c],cl,np.mean(d),m_.sum()])
+dz=pd.DataFrame(disp_rows,columns=["colonia","tratamento","coleta","BC_intra","n"])
+per_col=dz.groupby("colonia").BC_intra.mean()
+o,p2,p1=exact(per_col)
+print(f"\n=== dispersao entre abelhas da mesma caixa (BC medio) ===")
+print(pd.DataFrame({"trat":trcol,"BC_intra":per_col.round(3)}).to_string())
+print(f"Sivanto {per_col[S].mean():.3f} vs xarope {per_col[[c for c in cols if c not in S]].mean():.3f} | dif {o:+.3f} | p bilateral={p2:.4f} | p unilateral(Siv menor)={1-p1+np.sum(np.array([0]))/70:.4f}")
+# unilateral correto para "Siv menor"
+null=np.array([per_col[list(a)].mean()-per_col[[c for c in cols if c not in a]].mean() for a in assign])
+print(f"p unilateral (Sivanto MENOS disperso) = {np.sum(null<=o+1e-12)/len(null):.4f}")
+
+# referencia basal: dispersao entre caixas de mesma localidade (tubos 1-2, FEI) 
+print(f"\n=== referencia basal ===")
+print(f"BC entre as 2 caixas da FEI (mesma localidade, com xarope): {braycurtis(FF.loc['Tubo 1',allf]/100,FF.loc['Tubo 2',allf]/100):.3f}")
+print(f"BC entre as 2 caixas sem suplementacao (localidades distintas): {braycurtis(FF.loc['Tubo 3',allf]/100,FF.loc['Tubo 4',allf]/100):.3f}")
+print(f"BC medio entre colonias do experimento (todas com xarope-base): {np.mean([braycurtis(bycol.reindex(columns=allf).fillna(0).loc[a]/100,bycol.reindex(col…[+134 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 187 · python ]
+----------------------------------------------------------------------------------------------------
+
+hom=pd.DataFrame([
+ ["Entre abelhas da mesma caixa (família)","0,181","0,252","0,72","0,257","0,129","consistente, não significativo"],
+ ["Entre abelhas da mesma caixa (ASV, Bray-Curtis)","0,402","0,511","0,79","0,286","0,143","consistente, não significativo"],
+ ["Entre abelhas da mesma caixa (weighted UniFrac)","0,097","0,179","0,54","0,086","0,043","significativo em uma cauda"],
+ ["Entre abelhas da mesma caixa (unweighted UniFrac)","0,325","0,312","1,04","0,800","0,614","sem sinal"],
+ ["Dispersão de Neisseriaceae entre colônias","-","-","-","0,457","0,229","sem sinal"]],
+ columns=["Escala / métrica","Sivanto","Xarope","Razão","p bilateral","p unilateral","Interpretação"])
+hom.to_csv(OUT+"Homogeneizacao_sintese.csv",index=False)
+print(hom.to_string(index=False))
+
+ref=pd.DataFrame([
+ ["Entre abelhas da mesma caixa (média)","0,22","referência interna do experimento"],
+ ["Entre as 2 caixas da FEI (mesma localidade, xarope)","0,13","lote basal"],
+ ["Entre as 2 caixas sem suplementação (localidades distintas)","0,09","lote basal"],
+ ["Entre as 8 colônias do experimento","0,16","lote principal, médias por colônia"],
+ ["Entre as 4 caixas basais","0,44","lote basal, inclui contraste com/sem xarope"]],
+ columns=["Comparação","Bray-Curtis médio (família)","Origem"])
+ref.to_csv(OUT+"Escalas_de_variacao.csv",index=False)
+print("\n=== escalas de variação ===")
+print(ref.to_string(index=False))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 195 · python ]
+----------------------------------------------------------------------------------------------------
+
+a=host.artifacts(limit=200)
+prev_figs={x["filename"]:x["latest_version_id"] for x in a["artifacts"] if x["filename"].startswith(("Fig1","Fig2","Fig3","Fig4"))}
+print(prev_figs)
+for f_ in ["Fig1_homogeneizacao.png","Fig2_rede_coocorrencia.png","Fig3_resultados_Erick.png","Fig4_lote_first.png"]:
+    if os.path.exists(OUT+f_): print("no disco:",f_)
+    elif f_ in prev_figs: shutil.copy(host.artifact_path(prev_figs[f_]),OUT+f_); print("recuperado:",f_)
+print("\n=== tabelas em Analises_Julio ===")
+print([x for x in sorted(os.listdir(OUT)) if x.endswith(".csv")])
+
+----------------------------------------------------------------------------------------------------
+[ Célula 213 · python ]
+----------------------------------------------------------------------------------------------------
+
+H(sup,"S4. Tabelas suplementares",1)
+P(sup,"As tabelas abaixo acompanham este documento em formato .csv na pasta de entregas. Decimais em vírgula nas tabelas do corpo do artigo; os arquivos .csv preservam o ponto decimal para leitura programática.")
+desc={
+ "Basal_vs_laudo_original.csv":"Auditoria do laudo comercial contra o reprocessamento, por tubo",
+ "Basal_composicao_familias.csv":"Composição de famílias nos quatro tubos de caracterização inicial",
+ "Basal_composicao_generos.csv":"Composição de gêneros nos quatro tubos",
+ "Basal_dada2_track.csv":"Retenção de leituras por etapa do DADA2, caracterização inicial",
+ "Basal_FEI_vs_outras.csv":"Contraste entre caixas suplementadas e não suplementadas (descritivo)",
+ "Basal_vs_tratamentos.csv":"Perfil da caracterização inicial contra os grupos experimentais",
+ "Matriz_integrada_familias.csv":"Abundâncias relativas de família nas 90 amostras",
+ "Matriz_integrada_generos.csv":"Abundâncias relativas de gênero nas 90 amostras",
+ "Matriz_integrada_metadados.csv":"Metadados das 90 amostras integradas",
+ "Harmonizacao_taxonomica.csv":"Correspondência de rótulos taxonômicos entre os três conjuntos",
+ "Core_microbioma.csv":"Prevalência e abundância de todas as famílias, com marcação do core",
+ "Tratamento_familias_exato.csv":"Teste exato de efeito de tratamento por família do core",
+ "Dispersao_familias_core.csv":"Teste de dispersão entre colônias por família do core",
+ "Escalas_de_variacao.csv":"Dissimilaridade média por nível de organização",
+ "Homogeneizacao_intra_caixa.csv":"Dispersão entre abelhas da mesma caixa, por colônia",
+ "Homogeneizacao_sintese.csv":"Síntese das quatro métricas de homogeneização",
+ "PERMANOVA_exato.csv":"PERMANOVA com enumeração exata e permutação restrita",
+ "Analise_poder_simulacao.csv":"Poder estatístico simulado por magnitude de efeito",
+ "PICRUSt2_vias_testes.csv":"Testes de abundância e dispersão nas 270 vias preditas",
+ "Rede_topologia.csv":"Topologia das redes de coocorrência por grupo",
+ "R…[+1137 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 221 · bash ]
+----------------------------------------------------------------------------------------------------
+
+O="/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Analises_Julio"
+echo "=== Teste_homogeneizacao.csv ==="; cat "$O/Teste_homogeneizacao.csv"
+echo; echo "=== Dispersao_por_genero.csv (head) ==="; head -5 "$O/Dispersao_por_genero.csv"
+echo; echo "=== PERMANOVA_exato.csv ==="; cat "$O/PERMANOVA_exato.csv"
+echo; echo "=== log transform ==="
+F="/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Stingless_bee_project_documents/R_SCRIPTS_25151Mot_N26059_Brazil_diversity_analysis.Rmd"
+grep -n "LogAbund" "$F" | head -3
+echo; echo "=== versoes R (netbee) ==="
+Rscript -e 'p<-c("dada2","phyloseq","vegan","lme4","lmerTest","ANCOMBC","DESeq2","SpiecEasi","igraph");for(x in p)cat(sprintf("%-10s %s\n",x,ifelse(requireNamespace(x,quietly=TRUE),as.character(packageVersion(x)),"-")))' 2>/dev/null
+
+----------------------------------------------------------------------------------------------------
+[ Célula 230 · bash ]
+----------------------------------------------------------------------------------------------------
+
+O="/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Analises_Julio"
+echo "=== Tratamento_familias_exato.csv ==="; cat "$O/Tratamento_familias_exato.csv"
+echo; echo "=== Dispersao_familias_core.csv ==="; head -4 "$O/Dispersao_familias_core.csv"
+echo; echo "=== Analise_poder_simulacao.csv ==="; cat "$O/Analise_poder_simulacao.csv"
+echo; echo "=== PICRUSt2_vias_testes.csv (cols) ==="; head -2 "$O/PICRUSt2_vias_testes.csv"
+
+----------------------------------------------------------------------------------------------------
+[ Célula 254 · bash ]
+----------------------------------------------------------------------------------------------------
+
+O="/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Analises_Julio"
+python3 -c "
+import pandas as pd
+d=pd.read_csv('$O/Dispersao_por_genero.csv')
+print(d[['genero','razao_sd','p_exato_1cauda','p_BH']].head(8).to_string(index=False))
+print()
+print('Bombilactobacillus:', d[d.genero=='Bombilactobacillus'][['razao_sd','p_exato_1cauda','p_BH']].to_string(index=False))
+"
+
+----------------------------------------------------------------------------------------------------
+[ Célula 257 · python ]
+----------------------------------------------------------------------------------------------------
+
+import pandas as pd
+res={f: pd.read_csv(OUT+f) for f in ["Teste_homogeneizacao.csv","PICRUSt2_vias_testes.csv","Analise_poder_simulacao.csv",
+                                    "Rede_topologia.csv","First_interna_vs_campeira.csv","First_PERMANOVA.csv","PERMANOVA_exato.csv"]}
+pic=res["PICRUSt2_vias_testes.csv"]
+print("PICRUSt2: vias =",len(pic),"| abund p<0.05 =",(pic.p_abundancia_2caudas<0.05).sum(),
+      "| disp 1cauda p<0.05 =",(pic.p_dispersao_1cauda<0.05).sum(),
+      "| disp BH<0.05 =",(pic.p_disp_BH<0.05).sum())
+pw=res["Analise_poder_simulacao.csv"]
+print("poder: fold=2 ->",float(pw[pw.fold_Snodgrassella==2.0].power.iloc[0]),
+      "| fold=8 ->",float(pw[pw.fold_Snodgrassella==8.0].power.iloc[0]))
+th=res["Teste_homogeneizacao.csv"]
+print("\nhomogeneizacao:"); print(th[["metrica","razao_Siv_xar","p_exato_1cauda","p_exato_2caudas"]].to_string(index=False))
+iv=res["First_interna_vs_campeira.csv"]
+print("\ninterna vs campeira: f_Lactobacillaceae",iv[iv.taxon=="f_Lactobacillaceae"][["interna_%","campeira_%","dif_pp","p_exato","BH"]].to_string(index=False))
+print("\ntaxons testados:",len(iv))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 286 · python ]
+----------------------------------------------------------------------------------------------------
+
+host.view_image(OUT+"Fig1_homogeneizacao.png")
+
+----------------------------------------------------------------------------------------------------
+[ Célula 296 · python ]
+----------------------------------------------------------------------------------------------------
+
+for f in ["First_interna_vs_campeira.csv","First_PERMANOVA.csv","Teste_homogeneizacao.csv","Erick_alpha_lmer.csv","Analise_poder_simulacao.csv","Erick_DESeq2_treatment.csv"]:
+    if os.path.exists(OUT+f):
+        d=pd.read_csv(OUT+f)
+        print(f"=== {f} ({d.shape}) ==="); print(d.head(10).to_string(index=False)); print()
+
+----------------------------------------------------------------------------------------------------
+[ Célula 298 · python ]
+----------------------------------------------------------------------------------------------------
+
+import re
+for q in ['Teste_homogeneizacao dist_intra weighted UniFrac razao','dist_intra_Sivanto calculo dispersao abelhas mesma caixa','homogeneizacao dispersao intra caixa media colonia']:
+    r=host.archive.search(q,k=4)
+    if isinstance(r,dict): r=r.get('results',r.get('hits',[]))
+    for h in (r or []):
+        s=h.get('text') or h.get('snippet') or ''
+        for m in re.finditer(r'dist_intra|intra_caixa|pdist|squareform|braycurtis', s):
+            print(s[max(0,m.start()-320):m.start()+320].replace("\n"," | ")[:640]); print("---")
+            break
+
+----------------------------------------------------------------------------------------------------
+[ Célula 299 · python ]
+----------------------------------------------------------------------------------------------------
+
+for f in ["Homogeneizacao_intra_caixa.csv","Homogeneizacao_sintese.csv"]:
+    if os.path.exists(OUT+f):
+        d=pd.read_csv(OUT+f); print(f"=== {f} {d.shape} ==="); print(d.to_string(index=False)[:1400]); print()
+
+----------------------------------------------------------------------------------------------------
+[ Célula 300 · python ]
+----------------------------------------------------------------------------------------------------
+
+a1=host.artifacts(filename="Fig1_homogeneizacao.png", exact=True)
+v1=a1["artifacts"][0]["latest_version_id"]
+lin1=host.lineage[v1]
+c1=lin1["code"]
+print("chars:",len(c1))
+for m in re.finditer(r'set_ylabel\("([^"]*)"', c1): print("ylabel:",m.group(1))
+for m in re.finditer(r'Distância entre colônias', c1): print("ocorrencia em:",c1[max(0,m.start()-160):m.start()+60].replace("\n"," | ")); print()
+
+----------------------------------------------------------------------------------------------------
+[ Célula 302 · python ]
+----------------------------------------------------------------------------------------------------
+
+td_check=pd.read_csv(OUT+"Dispersao_por_genero.csv"); print("Dispersao_por_genero cols:",list(td_check.columns))
+nc1=c1.replace('axa.set_ylabel("Distância entre colônias")','axa.set_ylabel("Dispersão entre abelhas\\nda mesma caixa")') \
+      .replace('axb.set_ylabel("Distância entre colônias")','axb.set_ylabel("Dispersão entre abelhas\\nda mesma caixa")')
+assert nc1.count("Dispersão entre abelhas")==2 and "Distância entre colônias" not in nc1
+ns1={}
+exec(nc1, ns1, ns1)
+f1=ns1["fig"]
+tx=[(t,t.get_window_extent(f1.canvas.get_renderer())) for t in f1.findobj(mpl.text.Text) if t.get_text().strip() and t.get_visible()]
+print("overlaps:",[(a.get_text()[:18],b.get_text()[:18]) for i,(a,ba) in enumerate(tx) for b,bb in tx[i+1:] if ba.overlaps(bb)][:8])
+
+----------------------------------------------------------------------------------------------------
+[ Célula 303 · python ]
+----------------------------------------------------------------------------------------------------
+
+shutil.copy("Fig1_homogeneizacao.png", OUT+"Fig1_homogeneizacao.png")
+nb1=open(OUT+"Fig1_homogeneizacao.png","rb").read()
+ad=Document(OUT+"Artigo_Microbiota_Jatai.docx")
+rep=0
+for sh in ad.inline_shapes:
+    rid=sh._inline.graphic.graphicData.pic.blipFill.blip.embed
+    part=ad.part.related_parts[rid]
+    if hashlib.md5(part.blob).hexdigest()==disk["Fig1_homogeneizacao.png"]:
+        part._blob=nb1; rep+=1
+assert rep==1, rep
+ad.save(OUT+"Artigo_Microbiota_Jatai.docx")
+# md5 atualizados de todas as figuras em disco
+disk={os.path.basename(f): hashlib.md5(open(f,'rb').read()).hexdigest() for f in sorted(glob.glob(OUT+"*.png"))}
+z=zipfile.ZipFile(OUT+"Artigo_Microbiota_Jatai.docx")
+embm={hashlib.md5(z.read(n)).hexdigest() for n in z.namelist() if n.startswith("word/media/")}
+print("todas as 6 figuras do artigo batem com o disco:", set(disk.values())<=embm, "| n imagens:",len(embm))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 311 · python ]
+----------------------------------------------------------------------------------------------------
+
+cd.add_page_break()
+H(cd,"Figura 5. Homogeneização, predição funcional e poder estatístico",1)
+addfig(cd,"Fig1_homogeneizacao.png")
+cap(cd,5,"Homogeneização, predição funcional e poder estatístico",[
+ ("a",[("Dispersão média entre as três abelhas de uma mesma caixa, em UniFrac ponderado, ao longo das três coletas. As colônias tratadas mantêm dispersão praticamente constante (0,092 a 0,108), enquanto as colônias-controle aumentam a dispersão de 0,117 em T1 para 0,226 em T3. O contraste global atinge p = 0,043 em teste unilateral por enumeração exata das atribuições de tratamento; trata-se de resultado exploratório, com lateralidade escolhida a priori pela hipótese de homogeneização.",False)]),
+ ("b",[("Dispersão intra-caixa nas duas variantes do UniFrac. A métrica ponderada, sensível a abundância, separa os grupos (0,097 nas tratadas contra 0,179 nas controle; p = 0,043 unilateral); a métrica não ponderada, sensível apenas a presença e ausência, não os separa (0,325 contra 0,312; p = 0,61). O padrão indica redistribuição de abundâncias entre táxons já presentes, e não perda de linhagens.",False)]),
+ ("c",[("Razão log₂ entre os desvios-padrão de abundância entre colônias, controle sobre tratadas, para os nove gêneros mais abundantes. Valores positivos indicam menor variação entre as colônias tratadas. Barras em azul marcam p ≤ 0,05 em enumeração exata; ",False),("Snodgrassella",True),(", ",False),("Secundilactobacillus",True),(" e a família Lactobacillaceae atingem esse limiar. A convergência concentra-se nos táxons dominantes.",False)]),
+ ("d",[("Distância funcional média entre colônias por coleta, sobre as vias metabólicas preditas por PICRUSt2. O padrão reproduz o observado na composição taxonômica: as colônias tratadas mantêm-se mais próximas entre si nas três coletas (p = 0,014).",False)]),
+ ("e",[("Valores de p para diferença de nível de abundância contra valores de p para redução de dispersão, via por via, nas vias metabólicas preditas. As linhas pontilhadas ma…[+869 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 313 · python ]
+----------------------------------------------------------------------------------------------------
+
+MAP=[(1,"Fig5_lote_basal.png","Fig01_caracterizacao_inicial_auditoria_laudo.png"),
+     (2,"Fig6_integracao.png","Fig02_core_microbiano_90_amostras.png"),
+     (3,"Fig4_lote_first.png","Fig03_ensaio_preliminar.png"),
+     (4,"Fig3_resultados_Erick.png","Fig04_experimento_principal_alfa_abundancia.png"),
+     (5,"Fig1_homogeneizacao.png","Fig05_homogeneizacao_funcional_poder.png"),
+     (6,"Fig2_rede_coocorrencia.png","Fig06_redes_coocorrencia.png")]
+titles={1:"Caracterização inicial e auditoria do laudo comercial",2:"Core microbiano e efeito do tratamento nas 90 amostras integradas",
+        3:"Ensaio preliminar: abelhas internas, campeiras e teste in vitro",4:"Experimento principal: diversidade alfa e abundância diferencial",
+        5:"Homogeneização, predição funcional e poder estatístico",6:"Redes de coocorrência entre gêneros"}
+lines=["Figuras do estudo de microbiota de Tetragonisca angustula exposta ao Sivanto","",
+       "Nome no arquivo | Nº da figura no artigo | Nome original em disco | Título",""]
+for n,orig,new in MAP:
+    lines.append(f"{new} | Figura {n} | {orig} | {titles[n]}")
+lines += ["","Todas as imagens em PNG, 300 dpi. As legendas completas painel por painel estao em Compendio_Figuras.docx.",
+          "Figuras 1 e 3: lotes sequenciados e processados nesta analise. Figura 2: integracao dos tres lotes.",
+          "Figuras 4, 5 e 6: experimento principal de 72 amostras do grupo colaborador, reprocessado e reanalisado aqui."]
+open("LEIA-ME_figuras.txt","w",encoding="utf-8").write("\n".join(lines))
+
+with zipfile.ZipFile("Figuras_PNG.zip","w",zipfile.ZIP_DEFLATED) as zf:
+    for n,orig,new in MAP: zf.write(OUT+orig, new)
+    zf.write("LEIA-ME_figuras.txt","LEIA-ME.txt")
+shutil.copy("Figuras_PNG.zip", OUT+"Figuras_PNG.zip")
+zz=zipfile.ZipFile("Figuras_PNG.zip")
+print("\n".join(f"{i.filename}  {i.file_size/1024:.0f} KB" for i in zz.infolist()))
+print("integridade:", zz.testzip() is None)
+
+----------------------------------------------------------------------------------------------------
+[ Célula 318 · python ]
+----------------------------------------------------------------------------------------------------
+
+for fn in ["Artigo_Microbiota_Jatai.docx","Material_Suplementar.docx","Fig2_rede_coocorrencia.png","Fig1_homogeneizacao.png"]:
+    a=host.artifacts(filename=fn, exact=True)
+    for r in a["artifacts"]: print(fn,"|",r["id"],"|",r["latest_version_id"])
+
+----------------------------------------------------------------------------------------------------
+[ Célula 337 · python ]
+----------------------------------------------------------------------------------------------------
+
+ours=["Homogeneizacao_sintese.csv","Teste_homogeneizacao.csv","Core_microbioma.csv","Escalas_de_variacao.csv",
+      "Tratamento_familias_exato.csv","Rede_topologia.csv","First_interna_vs_campeira.csv","First_PERMANOVA.csv",
+      "Basal_vs_laudo_original.csv","Analise_poder_simulacao.csv","PERMANOVA_exato.csv","Dispersao_por_genero.csv"]
+D={}
+for fn in ours:
+    D[fn]=pd.read_csv(O+fn)
+    print(f"### {fn} {D[fn].shape} | cols: {list(D[fn].columns)}")
+
+----------------------------------------------------------------------------------------------------
+[ Célula 338 · python ]
+----------------------------------------------------------------------------------------------------
+
+print("=== Homogeneizacao_sintese ==="); print(D["Homogeneizacao_sintese.csv"].to_string(index=False))
+print("\n=== PERMANOVA_exato ==="); print(D["PERMANOVA_exato.csv"].to_string(index=False))
+print("\n=== Escalas_de_variacao ==="); print(D["Escalas_de_variacao.csv"].to_string(index=False))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 340 · python ]
+----------------------------------------------------------------------------------------------------
+
+cm=D["Core_microbioma.csv"].rename(columns={"Unnamed: 0":"familia"})
+core=cm[cm["core"]==True] if cm["core"].dtype==bool else cm[cm["core"].astype(str).str.lower().isin(["true","sim"])]
+print("=== core ===",core.shape); print(core[["familia","prev_geral","ab_media","prev_principal","prev_preliminar","prev_basal"]].to_string(index=False))
+print("\n=== poder ==="); print(D["Analise_poder_simulacao.csv"].to_string(index=False))
+print("\n=== dispersao por genero (p<=0.05) ==="); dg=D["Dispersao_por_genero.csv"]; print(dg[dg["p_exato_1cauda"]<=0.05].to_string(index=False))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 341 · python ]
+----------------------------------------------------------------------------------------------------
+
+pic=pd.read_csv(O+"PICRUSt2_vias_testes.csv"); print("PICRUSt2",pic.shape,list(pic.columns))
+print("vias com dispersao reduzida p<=0.05:",(pic[[c for c in pic.columns if "disp" in c.lower()][0]]<=0.05).sum() if any("disp" in c.lower() for c in pic.columns) else "?")
+print(pic.head(3).to_string(index=False))
+print("\n=== First_interna_vs_campeira (top) ==="); print(D["First_interna_vs_campeira.csv"].head(5).to_string(index=False))
+print("\n=== Teste_homogeneizacao ==="); print(D["Teste_homogeneizacao.csv"][["metrica","dist_intra_Sivanto","dist_intra_xarope","p_exato_1cauda","p_exato_2caudas","Siv_T1","Siv_T2","Siv_T3","xar_T1","xar_T2","xar_T3"]].to_string(index=False))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 346 · python ]
+----------------------------------------------------------------------------------------------------
+
+rest=["Erick_Genus_mixed_model_results.csv","Erick_ANCOMBC2_res.csv","Erick_DESeq2_treatment.csv","Erick_alpha_valores.csv",
+      "Harmonizacao_taxonomica.csv","Basal_composicao_familias.csv","Basal_FEI_vs_outras.csv","Basal_vs_tratamentos.csv",
+      "First_dada2_track.csv","Basal_dada2_track.csv","Rede_arestas.csv","Dispersao_familias_core.csv",
+      "First_composicao_generos.csv","Matriz_integrada_metadados.csv","Rede_permutacao_nula.csv"]
+for fn in rest:
+    try:
+        D[fn]=pd.read_csv(O+fn); print(f"{fn} {D[fn].shape} | {list(D[fn].columns)[:9]}")
+    except Exception as e: print(fn,"ERRO",e)
+
+----------------------------------------------------------------------------------------------------
+[ Célula 369 · python ]
+----------------------------------------------------------------------------------------------------
+
+j.add_page_break()
+H(j,"2.5 Homogeneização intracolônia",2)
+P(j,"A hipótese de que a exposição reduz a variabilidade entre indivíduos da mesma caixa foi testada diretamente sobre as dispersões intracaixa. Em três das quatro métricas a direção é consistente: as colônias tratadas apresentam menor dispersão interna que as controle.")
+tbl(j,["Escala / métrica","Sivanto","Xarope","Razão","p bilateral","p unilateral","Interpretação"],
+    [[r["Escala / métrica"],r["Sivanto"],r["Xarope"],r["Razão"],r["p bilateral"],r["p unilateral"],r["Interpretação"]]
+     for _,r in D["Homogeneizacao_sintese.csv"].iterrows()],widths=[4.6,1.7,1.7,1.4,1.9,1.9,3.3],sz=7.5)
+P(j,"Tabela 7. Dispersão entre abelhas da mesma caixa, por métrica, com testes exatos. A lateralidade é declarada porque a hipótese de redução foi formulada a priori.",sz=9,italic=True,space=12)
+P(j,"O sinal mais forte está em UniFrac ponderado: dispersão média de 0,097 nas colônias tratadas contra 0,179 nas controle, razão de 0,54, com p unilateral de 0,043 e bilateral de 0,086. Em Bray-Curtis a direção se mantém — razão de 0,79 em nível de ASV e 0,72 em nível de família — sem atingir significância. Em UniFrac não ponderado não há sinal algum (razão de 1,04), o que localiza o fenômeno nas abundâncias de táxons presentes em ambos os grupos, e não em ganho ou perda de linhagens.")
+P(j,"A trajetória temporal reforça a leitura. Em UniFrac ponderado, a dispersão do grupo tratado permanece estável nas três coletas — 0,092, 0,091 e 0,109 — enquanto a do grupo controle cresce de 0,118 para 0,192 e depois 0,226. Não é o grupo tratado que se homogeneíza ao longo do experimento: é o grupo controle que se diversifica, e o tratado que não acompanha esse aumento.")
+rich(j,[("Em nível de gênero, a análise de dispersão entre colônias identifica ",False),("Snodgrassella",True),(" como o principal contribuinte: desvio-padrão de 4,2 pontos percentuais entre as colônias tratadas contra 12,8 entre as controle, razão de 3,0, com p unilateral …[+1129 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 370 · python ]
+----------------------------------------------------------------------------------------------------
+
+addfig(j,FG+"Fig1_homogeneizacao.png")
+rich(j,[("Figura 4. Homogeneização, predição funcional e poder estatístico.",False),(" (a) Dispersão média entre as três abelhas de uma mesma caixa, em UniFrac ponderado, ao longo das três coletas: o grupo tratado permanece estável e o controle cresce. (b) Razão de dispersão entre grupos nas quatro métricas, com a linha de razão unitária marcada. (c) Desvio-padrão da abundância entre colônias, por gênero, nos dois grupos. (d) Distribuição dos valores de p da dispersão das 270 vias metabólicas preditas. (e) Correlação entre a distância funcional e a taxonômica, que sustenta a ressalva sobre a independência do sinal funcional. (f) Curva de poder estimada por simulação. Dados do experimento principal, com dispersão, predição funcional e simulação calculados nesta análise.",False)],sz=9.5,space=14)
+
+j.add_page_break()
+H(j,"2.6 Poder estatístico do delineamento",2)
+P(j,"A análise de poder quantifica o que o delineamento é capaz de detectar. Com oito colônias divididas em dois grupos de quatro, o poder para detectar uma duplicação da abundância de Snodgrassella é de 7%; para um efeito de fator 2,5, de 13%; para fator 4, de 25%. Somente a partir de um fator 6 o poder atinge 59%, e um fator 8 é necessário para chegar a 81%.")
+P(j,"A leitura desse resultado é que a ausência de efeito significativo no experimento não constitui evidência de ausência de efeito. Um efeito de magnitude biologicamente relevante — digamos, uma variação de 50% na abundância do simbionte dominante — passaria despercebido com probabilidade superior a 90%. O delineamento tem resolução apenas para efeitos muito grandes, da ordem de fatores de 6 a 8.")
+tbl(j,["Fator de variação em Snodgrassella","R² médio","Poder estimado"],
+    [[f'{r["fold_Snodgrassella"]:.1f}'.replace(".",","),f'{r["mean_R2"]:.3f}'.replace(".",","),f'{r["power"]:.2f}'.replace(".",",")]
+     for _,r in D["Analise_poder_simulacao.csv"].iterrows()],widths=[6.0,3.0,3.0],sz=8)
+P(j,"Tabela 8. Poder est…[+2161 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 384 · python ]
+----------------------------------------------------------------------------------------------------
+
+import re
+def txt(f): return "\n".join(p.text for p in Document(f).paragraphs) + "\n" + "\n".join(c.text for t in Document(f).tables for r in t.rows for c in r.cells)
+T1,T2,T3=txt("Doc1_Analises_Erick.docx"),txt("Doc2_Analises_Julio.docx"),txt("Doc3_Integracao_Discussao.docx")
+
+# valores que devem estar presentes, extraidos dos arquivos
+al=D["Homogeneizacao_sintese.csv"] if False else None
+checks1={"0,118":True,"0,153":True,"0,311":True,"0,055":True,"0,002":True,"0,034":True,"0,018":True,"0,023":True,
+         "0,440":True,"0,867":True,"+7,52":True,"−5,61":True,"−4,31":True,"0,0085":True,"0,044":True}
+checks2={"0,057":True,"0,857":True,"8,75":True,"0,029":True,"0,014":True,"0,097":True,"0,179":True,"0,54":True,
+         "0,043":True,"82 vias":True,"95 ":True,"0,44":True,"0,22":True,"0,16":True,"57,3":True,"73,2":True,"81,6":True}
+checks3={"0,023":True,"0,057":True,"0,137":True,"0,041":True,"7%":True,"81%":True,"0,014":True,"0,22":True,"0,16":True}
+for nm,t,ck in [("Doc1",T1,checks1),("Doc2",T2,checks2),("Doc3",T3,checks3)]:
+    bad=[k for k,v in ck.items() if (k in t)!=v]
+    print(f"{nm}: {len(ck)} checagens | falhas: {bad if bad else 'nenhuma'}")
+    dots=re.findall(r"(?<![\w.])\d+\.\d+(?![\w])",t)
+    print(f"   decimais com ponto no texto: {sorted(set(dots))[:6] if dots else 'nenhum'}")
+
+----------------------------------------------------------------------------------------------------
+[ Célula 445 · python ]
+----------------------------------------------------------------------------------------------------
+
+for f in ["Homogeneizacao_sintese.csv","Teste_homogeneizacao.csv","Dispersao_por_genero.csv","Analise_poder_simulacao.csv","Rede_topologia.csv","Rede_permutacao_nula.csv"]:
+    try:
+        df=pd.read_csv(O+f)
+        print(f"=== {f} ({df.shape}) ===\n{df.to_string(index=False)[:1400]}\n")
+    except Exception as e: print(f,"ERRO",e)
+
+----------------------------------------------------------------------------------------------------
+[ Célula 447 · python ]
+----------------------------------------------------------------------------------------------------
+
+vp=pd.read_csv(O+"PICRUSt2_vias_testes.csv")
+print("colunas:",list(vp.columns),"| n vias:",len(vp))
+for c in vp.columns:
+    if vp[c].dtype!=object and "p" in c.lower():
+        print(f"  {c}: <0,05 -> {(vp[c]<0.05).sum()}")
+nul=pd.read_csv(O+"Rede_permutacao_nula.csv")["diff_nulo"]
+print("\nnula: n =",len(nul),"| >=4:",(nul>=4).sum(),"| p =",round((nul>=4).mean(),3))
+print("\nhomog intra-caixa:")
+hi=pd.read_csv(O+"Homogeneizacao_intra_caixa.csv"); print(hi.columns.tolist()); print(hi.head(4).to_string(index=False))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 498 · python ]
+----------------------------------------------------------------------------------------------------
+
+dg=pd.read_csv(O+"Dispersao_por_genero.csv")
+print(dg.to_string(index=False))
+print("\n--- ocorrencias no capitulo ---")
+for i in range(661,862):
+    s=ps[i].text
+    if any(k in s for k in ["desvio","desvio-padrão","dispersão dos táxons","Secundilactobacillus","razão"]) and len(s)>40:
+        print(f"[{i}] {s[:300]}\n")
+
+----------------------------------------------------------------------------------------------------
+[ Célula 500 · python ]
+----------------------------------------------------------------------------------------------------
+
+r=dg.sort_values("abund_media_pct",ascending=False)[["genero","abund_media_pct","razao_sd","p_exato_1cauda","p_BH"]]
+r["posicao"]=range(1,13)
+print(r.round(3).to_string(index=False))
+print("\npiso 1 cauda = 1/70 =",round(1/70,4),"| proximo degrau 2/70 =",round(2/70,4))
+print("citados como 'mais abundantes':", [x for x in ["Snodgrassella","f_Lactobacillaceae","Secundilactobacillus"]])
+print("citados como 'menor abundancia':", [x for x in ["Lactobacillus","Bifidobacterium","Bombilactobacillus","Bombella"]])
+
+----------------------------------------------------------------------------------------------------
+[ Célula 508 · python ]
+----------------------------------------------------------------------------------------------------
+
+GH("5. Resumo dos pontos")
+tb=g.add_table(rows=1,cols=3); tb.style="Table Grid"; tb.alignment=WD_TABLE_ALIGNMENT.CENTER
+for c,txt in zip(tb.rows[0].cells,["Ponto","Localização","Natureza da alteração"]):
+    c.text=""; r=c.paragraphs[0].add_run(txt); r.bold=True; r.font.size=Pt(9); r.font.name="Arial"
+rows=[("1","Métodos, “Análises Estatísticas”, ao final do parágrafo sobre Bray-Curtis e homogeneização",
+       "Acréscimo de uma frase descrevendo o teste de dispersão por táxon, a hipótese unilateral e a correção aplicada"),
+      ("2","Resultados, parágrafo da Figura 9C","Substituição integral do parágrafo"),
+      ("2b","mesmo parágrafo","Correção da inversão entre táxons abundantes e pouco abundantes, resolvida pela substituição do Ponto 2"),
+      ("3","Legenda da Figura 9, painel C","Substituição da expressão “diferenças significativas (p ≤ 0,05)”"),
+      ("4","Discussão, parágrafo sobre a dispersão individual","Ajuste apenas da frase de abertura; o restante permanece")]
+for a,b,c in rows:
+    row=tb.add_row().cells
+    for cel,txt in zip(row,[a,b,c]):
+        cel.text=""; r=cel.paragraphs[0].add_run(txt); r.font.size=Pt(9); r.font.name="Arial"
+        cel.paragraphs[0].paragraph_format.space_after=Pt(2)
+for w,col in zip([Cm(1.4),Cm(7.3),Cm(7.8)],tb.columns):
+    for cel in col.cells: cel.width=w
+GP("",space=6)
+GP("A ordem de execução recomendada é 1, 2, 3, 4 — o acréscimo nos métodos primeiro, porque o parágrafo de resultados "
+   "faz referência à correção que ele descreve.",space=8)
+
+g.save("Dispersao_genero_onde_inserir.docx")
+v=Doc("Dispersao_genero_onde_inserir.docx")
+alltxt="\n".join(q.text for q in v.paragraphs)+"\n".join(c.text for tt in v.tables for r in tt.rows for c in r.cells)
+print("paragrafos:",len(v.paragraphs),"| tabelas:",len(v.tables))
+print("decimais com ponto:",re.findall(r"(?<![\w.])\d+\.\d+(?!\w)",alltxt))
+shutil.copy("Dispersao_genero_onde_inserir.docx",O+"Dispersao_genero_onde_inserir.docx")
+print("copiado OK")

@@ -1,0 +1,72 @@
+====================================================================================================
+REGISTRO DE REPRODUTIBILIDADE - CODIGO EXECUTADO POR ANALISE
+====================================================================================================
+
+Tese: Efeitos do Sivanto na morfologia, caracteristicas bionomicas e na abundancia e composicao da microbiota
+intestinal de Tetragonisca angustula - Capitulo II
+
+Cada arquivo contem tres secoes: o objetivo da analise, os parametros efetivamente aplicados com os arquivos de
+resultado que ela produz, e o codigo executado, reproduzido sem edicao posterior. O codigo de geracao de cada
+figura esta no arquivo da analise que a figura representa.
+
+====================================================================================================
+
+ARQUIVOS
+
+  00_Inspecao_e_verificacoes.txt
+      Inspeção dos dados e verificações auxiliares
+
+  01_Processamento_lote_basal.txt
+      Reprocessamento do lote de caracterização inicial (V3–V4) e auditoria do laudo do prestador
+
+  02_Processamento_lote_preliminar.txt
+      Reprocessamento do ensaio preliminar (V4) — abelhas internas contra campeiras
+
+  03_Analises_Erick_Motta.txt
+      Processamento e análises conduzidos pelo colaborador (Texas A&M) — scripts reproduzidos na íntegra
+
+  04_Harmonizacao_e_matriz_integrada.txt
+      Harmonização taxonômica entre os três lotes e construção da matriz integrada
+
+  05_Core_microbiano.txt
+      Definição do core microbiano por prevalência e abundância
+
+  06_Composicao_e_PERMANOVA_exato.txt
+      Efeito do tratamento sobre a composição — PERMANOVA por enumeração exata e testes por família
+
+  07_Homogeneizacao_e_dispersao.txt
+      Dispersão intracaixa e entre colônias, por métrica e por gênero
+
+  08_Predicao_funcional_PICRUSt2.txt
+      Predição funcional, teste por via e dependência entre os sinais funcional e taxonômico
+
+  09_Redes_de_coocorrencia.txt
+      Redes de coocorrência por grupo e teste de permutação sobre a topologia
+
+  10_Analise_de_poder.txt
+      Poder estatístico estimado por simulação
+
+  11_Figuras_de_sintese.txt
+      Figuras de composição que não pertencem a uma única análise
+
+  12_Revisao_do_Capitulo_II.txt
+      Conferência dos valores da tese contra os arquivos de resultados e revisão de redação
+
+====================================================================================================
+
+ANALISES DO COLABORADOR
+
+O arquivo 03_Analises_Erick_Motta.txt traz, na secao 4, os dois scripts originais do colaborador (QIIME2 e R)
+transcritos na integra, como recebidos. Nao houve reanalise desses dados.
+
+====================================================================================================
+
+TESTES EXATOS E REPRODUTIBILIDADE
+
+O delineamento tem oito colonias em dois grupos de quatro, o que define um espaco de exatamente 70 atribuicoes de
+tratamento. Todos os testes de efeito foram conduzidos por enumeracao completa desse espaco, e nao por amostragem
+de permutacoes. Nao ha semente aleatoria a registrar: a execucao e reproduzivel bit a bit. O menor valor de p
+atingivel em teste unilateral nessas condicoes e 1/70 = 0,014.
+
+Os processos que usam permutacao amostrada - teste de Mantel (999 permutacoes) e selecao de estabilidade das redes
+(rep.num = 20) - estao identificados nos arquivos correspondentes, com os parametros declarados.

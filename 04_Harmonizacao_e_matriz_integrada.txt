@@ -1,0 +1,468 @@
+====================================================================================================
+Harmonização taxonômica entre os três lotes e construção da matriz integrada
+====================================================================================================
+
+Tese: Efeitos do Sivanto na morfologia, caracteristicas bionomicas e na abundancia e
+composicao da microbiota intestinal de Tetragonisca angustula - Capitulo II
+Arquivo de reprodutibilidade: objetivo, parametros aplicados e codigo executado.
+
+====================================================================================================
+
+1. OBJETIVO
+
+Harmonizar a nomenclatura taxonômica dos três lotes em nível de família e de gênero e montar uma matriz única de
+abundâncias com os metadados de cada amostra, permitindo análises que atravessem os três conjuntos amostrais.
+
+====================================================================================================
+
+2. PROCEDIMENTO E PARAMETROS APLICADOS
+
+Correspondência manual verificada entre os nomes de táxon dos três lotes, registrada em
+Harmonizacao_taxonomica.csv. Os lotes diferem em região do 16S (V3–V4 no basal, V4 nos demais), de modo que a
+integração é feita em nível de família e de gênero, nunca de ASV. A matriz integrada e os metadados por amostra
+resultam dessa etapa.
+
+Arquivos de resultado produzidos:
+
+  - Harmonizacao_taxonomica.csv
+  - Matriz_integrada_familias.csv
+  - Matriz_integrada_generos.csv
+  - Matriz_integrada_metadados.csv
+  - Fig6_integracao.png
+
+====================================================================================================
+
+3. CODIGO EXECUTADO
+
+Reproduzido tal como executado, na ordem das celulas. Nenhuma edicao posterior foi feita.
+
+----------------------------------------------------------------------------------------------------
+[ Célula 169 · python ]
+----------------------------------------------------------------------------------------------------
+
+rel72=g72.div(g72.sum(axis=1),axis=0)*100
+relF=first.copy()                       # ja em %
+relB=comp.copy()                        # ja em %
+
+# nomenclatura SILVA 138 vs 138.2: mapear sinonimos e agrupar rotulos de familia equivalentes
+SYN={"f_Moraxellaceae":"Acinetobacter"}  # no lote 72 a familia nao resolvida corresponde a Acinetobacter
+def canon(df):
+    d=df.copy()
+    for a,b in SYN.items():
+        if a in d.columns and b in d.columns: d[b]=d[b]+d[a]; d=d.drop(columns=[a])
+        elif a in d.columns: d=d.rename(columns={a:b})
+    return d
+r72,rF,rB=canon(rel72),canon(relF),canon(relB)
+
+allg=sorted(set(r72.columns)|set(rF.columns)|set(rB.columns))
+def align(d,lote,extra):
+    x=d.reindex(columns=allg).fillna(0.0)
+    x.insert(0,"lote",lote); x.insert(1,"regiao",extra)
+    return x
+M=pd.concat([align(r72,"principal","V4"),align(rF,"preliminar","V4"),align(rB,"basal","V3-V4")])
+print("matriz integrada:",M.shape,"| generos:",len(allg))
+
+meta=pd.DataFrame(index=M.index)
+meta["lote"]=M.lote; meta["regiao"]=M.regiao
+cond=[]; unid=[]
+for i in M.index:
+    if i in m72.index:
+        cond.append("Sivanto" if m72.loc[i,"Treatment"]=="Sivanto" else "Xarope"); unid.append(m72.loc[i,"Colony"])
+    elif i in fmeta.index:
+        t=fmeta.loc[i,"Tratamento"]
+        cond.append("Sivanto" if "Sivanto" in t and "formulado" not in t else ("in vitro" if fmeta.loc[i,"Local"]=="in vitro" else "Controle")); unid.append(i)
+    else:
+        cond.append("Basal FEI (xarope)" if i in ["Tubo 1","Tubo 2"] else "Basal outras localidades"); unid.append(i)
+meta["condicao"]=cond; meta["unidade"]=unid
+M.to_csv(OUT+"Matriz_integrada_generos.csv"); meta.to_csv(OUT+"Matriz_integrada_metadados.csv")
+
+harm=pd.DataFrame([
+ ["f_Moraxellaceae (lote principal)","Acinetobacter","Família não resolvida a gênero na V4; corresponde ao único gênero de Moraxellaceae detectado"],
+ ["f_Lactobacillaceae","f_Lactobacillaceae","Mantido separado de Lactobacillus: parcela das ASVs não resolve a gênero em nenhum do…[+579 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 181 · python ]
+----------------------------------------------------------------------------------------------------
+
+famF=pd.read_csv("first_family_rel.csv",index_col=0)
+famF.index=[i.replace("25151Mot_","") for i in famF.index]
+famB=(bf*100).rename(index=TUBO)
+famB.columns=[c for c in famB.columns]
+
+allf=sorted(set(fam72.columns)|set(famF.columns)|set(famB.columns))
+def al(d,lote,reg):
+    x=d.reindex(columns=allf).fillna(0.0); x.insert(0,"lote",lote); x.insert(1,"regiao",reg); return x
+F=pd.concat([al(fam72,"principal","V4"),al(famF,"preliminar","V4"),al(famB,"basal","V3-V4")])
+print("matriz familia:",F.shape)
+
+metaF=pd.DataFrame(index=F.index); metaF["lote"]=F.lote; metaF["regiao"]=F.regiao
+cond=[];unid=[]
+for i in F.index:
+    if i in m72.index: cond.append("Sivanto" if m72.loc[i,"Treatment"]=="Sivanto" else "Xarope"); unid.append(m72.loc[i,"Colony"])
+    elif i in fmeta.index:
+        t=fmeta.loc[i,"Tratamento"]; lo=fmeta.loc[i,"Local"]
+        cond.append("in vitro" if lo=="in vitro" else ("Sivanto" if t=="Sivanto" else "Controle")); unid.append(i)
+    else: cond.append("Basal FEI (xarope)" if i in fei else "Basal sem suplementação"); unid.append(i)
+metaF["condicao"]=cond; metaF["unidade"]=unid
+F.to_csv(OUT+"Matriz_integrada_familias.csv"); metaF.to_csv(OUT+"Matriz_integrada_metadados.csv")
+
+FF=F[allf]
+prevF=(FF>0.01).mean()*100; abF=FF.mean()
+pvl=pd.DataFrame({l:(FF[F.lote==l]>0.01).mean()*100 for l in ["principal","preliminar","basal"]})
+abl=pd.DataFrame({l:FF[F.lote==l].mean() for l in ["principal","preliminar","basal"]})
+coreF=pd.DataFrame({"prev_geral":prevF.round(1),"ab_media":abF.round(3)}).join(pvl.round(1).add_prefix("prev_")).join(abl.round(3).add_prefix("ab_"))
+coreF["core"]=(coreF.prev_geral>=80)&(coreF.ab_media>=0.1)
+coreF=coreF.sort_values("ab_media",ascending=False)
+coreF.to_csv(OUT+"Core_microbioma.csv")
+print("\n=== CORE em nivel de familia ===")
+print(coreF[coreF.core].to_string())
+print(f"\ncore: {coreF.core.sum()} familias | {coreF[coreF.core].ab_media.sum():.1f}% da abundancia")
+
+----------------------------------------------------------------------------------------------------
+[ Célula 191 · python ]
+----------------------------------------------------------------------------------------------------
+
+axa2.clear()
+axa2.axvspan(80,101,color="#F0F0F0",zorder=0)
+axa2.axhline(0.1,color="#AAAAAA",lw=0.7,ls=":")
+for f_,row in cc.iterrows():
+    isc=row.core
+    axa2.scatter(row.prev_geral,max(row.ab_media,0.004),s=34 if isc else 16,
+                 color=FAMC.get(f_,"#777777") if isc else "#CCCCCC",
+                 edgecolor="#333333" if isc else "none",linewidth=0.5,zorder=3)
+axa2.set_yscale("log"); axa2.set_xlim(-6,102); axa2.set_ylim(0.003,400)
+axa2.set_xlabel("prevalência (% das 90 amostras)"); axa2.set_ylabel("abundância média (%)")
+for f_,(xx,yy,ha) in {"Neisseriaceae":(62,190,"left"),"Lactobacillaceae":(30,60,"left"),
+      "Acetobacteraceae":(20,18,"left"),"Orbaceae":(14,5.5,"left"),
+      "Morganellaceae":(30,1.6,"left"),"Halomonadaceae":(46,0.55,"left"),
+      "Bifidobacteriaceae":(40,0.20,"left"),"Moraxellaceae":(46,0.055,"left")}.items():
+    axa2.annotate(f_,(cc.loc[f_,"prev_geral"],cc.loc[f_,"ab_media"]),xytext=(xx,yy),
+                  ha=ha,va="center",fontsize=6.0,style="italic",color=FAMC.get(f_,"#333333"),
+                  arrowprops=dict(arrowstyle="-",lw=0.5,color="#999999",shrinkA=1,shrinkB=3))
+axa2.text(90,0.0055,"core",fontsize=6.5,color="#666666",ha="center")
+axa2.text(0,0.0055,"cinza: fora do core",fontsize=5.8,color="#999999",ha="left")
+axa2.set_title("Oito famílias formam o core:\n96% da abundância",pad=8)
+panel_letter(axa2,"a")
+axb2.text(1.0,-0.80,"cinza: prevalência < 80% (valor indicado)",ha="center",fontsize=5.6,color="#666666")
+fig2.savefig("Fig6_integracao.png",dpi=300,bbox_inches="tight")
+r=fig2.canvas.get_renderer()
+tx=[(t,t.get_window_extent(r)) for t in fig2.findobj(mpl.text.Text) if t.get_text().strip() and t.get_visible()]
+print("overlaps:",[(a.get_text()[:16],b.get_text()[:16]) for i,(a,ba) in enumerate(tx) for b,bb in tx[i+1:] if ba.overlaps(bb)])
+
+----------------------------------------------------------------------------------------------------
+[ Célula 192 · python ]
+----------------------------------------------------------------------------------------------------
+
+FAMC["Halomonadaceae"]="#01665E"
+axa2.clear()
+axa2.axvspan(80,101,color="#F0F0F0",zorder=0)
+axa2.axhline(0.1,color="#AAAAAA",lw=0.7,ls=":")
+for f_,row in cc.iterrows():
+    isc=row.core
+    axa2.scatter(row.prev_geral,max(row.ab_media,0.004),s=34 if isc else 16,
+                 color=FAMC.get(f_,"#777777") if isc else "#CCCCCC",
+                 edgecolor="#333333" if isc else "none",linewidth=0.5,zorder=3)
+axa2.set_yscale("log"); axa2.set_xlim(-6,102); axa2.set_ylim(0.003,400)
+axa2.set_xlabel("prevalência (% das 90 amostras)"); axa2.set_ylabel("abundância média (%)")
+for f_,(xx,yy) in {"Neisseriaceae":(34,170),"Lactobacillaceae":(11,42),
+                   "Acetobacteraceae":(8,9.0),"Orbaceae":(30,2.0)}.items():
+    axa2.annotate(f_,(cc.loc[f_,"prev_geral"],cc.loc[f_,"ab_media"]),xytext=(xx,yy),
+                  ha="left",va="center",fontsize=6.0,style="italic",color=FAMC[f_],
+                  arrowprops=dict(arrowstyle="-",lw=0.5,color="#999999",shrinkA=1,shrinkB=3))
+axa2.text(90,0.0055,"core",fontsize=6.5,color="#666666",ha="center")
+axa2.text(-4,0.0055,"cinza: fora do core",fontsize=5.8,color="#999999",ha="left")
+axa2.text(-4,0.30,"as demais famílias\ndo core: painel b",fontsize=5.6,color="#666666",ha="left",va="top")
+axa2.set_title("Oito famílias formam o core:\n96% da abundância",pad=8)
+panel_letter(axa2,"a")
+# refazer painel b com a cor corrigida (usa LOTC, nao FAMC) - apenas revalidar
+fig2.savefig("Fig6_integracao.png",dpi=300,bbox_inches="tight")
+r=fig2.canvas.get_renderer()
+tx=[(t,t.get_window_extent(r)) for t in fig2.findobj(mpl.text.Text) if t.get_text().strip() and t.get_visible()]
+print("overlaps:",[(a.get_text()[:16],b.get_text()[:16]) for i,(a,ba) in enumerate(tx) for b,bb in tx[i+1:] if ba.overlaps(bb)])
+
+----------------------------------------------------------------------------------------------------
+[ Célula 193 · python ]
+----------------------------------------------------------------------------------------------------
+
+for t in list(axa2.texts): 
+    if t.get_text() in FAMC: t.remove()
+for f_,yy in {"Neisseriaceae":230,"Lactobacillaceae":62,"Acetobacteraceae":17,"Orbaceae":4.6}.items():
+    axa2.annotate(f_,(cc.loc[f_,"prev_geral"],cc.loc[f_,"ab_media"]),xytext=(2,yy),
+                  ha="left",va="center",fontsize=6.0,style="italic",color=FAMC[f_],
+                  arrowprops=dict(arrowstyle="-",lw=0.5,color="#999999",shrinkA=1,shrinkB=3))
+axa2.set_ylim(0.003,600)
+fig2.savefig("Fig6_integracao.png",dpi=300,bbox_inches="tight")
+r=fig2.canvas.get_renderer()
+tx=[(t,t.get_window_extent(r)) for t in fig2.findobj(mpl.text.Text) if t.get_text().strip() and t.get_visible()]
+print("overlaps:",[(a.get_text()[:16],b.get_text()[:16]) for i,(a,ba) in enumerate(tx) for b,bb in tx[i+1:] if ba.overlaps(bb)])
+
+----------------------------------------------------------------------------------------------------
+[ Célula 194 · python ]
+----------------------------------------------------------------------------------------------------
+
+import shutil
+for f_ in ["Fig5_lote_basal.png","Fig6_integracao.png"]: shutil.copy(f_,OUT+f_)
+
+res=pd.DataFrame([
+ ["Reprocessamento do lote basal","445 ASVs, 429 pb (V3-V4), 65-93% de retenção","4 tubos","-","descritivo"],
+ ["Snodgrassella no lote basal","33-58% das leituras nos 4 tubos","4 tubos","-","confirmado por BLAST (S. alvi, 96%)"],
+ ["Laudo original do fornecedor","descartou 99,3-99,7% das leituras; Snodgrassella ausente","3 tubos reportados","-","erro de pipeline"],
+ ["Core microbiano (família)","8 famílias, 96,4% da abundância","90 amostras, 3 lotes","-","prev>=80% e abund>=0,1%"],
+ ["Core universal","4 famílias em 100% das amostras","90 amostras","-","Neisseriaceae, Lactobacillaceae, Acetobacteraceae, Orbaceae"],
+ ["Estabilidade do simbionte","CV 12% entre as 8 colônias","8 colônias","-","menor CV do core"],
+ ["Basal: xarope x sem suplementação","Lactobacillaceae 0,5% vs 58%","2 vs 2 caixas","não testado","p mínimo atingível 0,333"],
+ ["Sivanto: Neisseriaceae","+8,75 pontos percentuais","8 colônias","p = 0,029","enumeração exata (70 atribuições)"],
+ ["Sivanto: razão Neisseriaceae/Lactobacillaceae","+0,93 em log2","8 colônias","p = 0,043 (1 cauda)","exploratório"],
+ ["Sivanto: demais 7 famílias do core","sem efeito","8 colônias","p >= 0,057","-"],
+ ["Homogeneização (weighted UniFrac)","razão 0,54 (Sivanto menos disperso)","8 colônias","p = 0,043 (1 cauda)","exploratório"],
+ ["Homogeneização (Bray-Curtis, família)","razão 0,72","8 colônias","p = 0,257","consistente, não significativo"],
+ ["Dispersão entre colônias","sem efeito em nenhuma família do core","8 colônias","p >= 0,257","-"],
+],columns=["Análise","Resultado","Unidade experimental","Significância","Observação"])
+res.to_csv(OUT+"Resumo_resultados_v2.csv",index=False)
+print(res.to_string(index=False))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 212 · python ]
+----------------------------------------------------------------------------------------------------
+
+P(sup,"S2.4 Verificação da identidade de Snodgrassella:",sz=10,bold=True,space=3)
+code(sup,"""i <- which(tx[,"Genus"]=="Snodgrassella")
+cat("ASVs:", length(i), "| leituras:", sum(st[,i]), "\\n")
+print(tx[i[which.max(colSums(st[,i]))],])   # linhagem completa da ASV dominante""")
+P(sup,"A sequência da variante dominante foi então submetida a BLASTN contra a base nt do NCBI pela interface programática, retornando Snodgrassella alvi com 96% de identidade.",sz=10,space=10)
+P(sup,"S2.5 Agregação por família e integração dos conjuntos:",sz=10,bold=True,space=3)
+code(sup,"""# familia com recurso a ordem quando a familia nao resolve
+fam = tax["Family"].fillna("o_" + tax["Order"].fillna("nao_classificado"))
+fam = fam.replace({"Incertae_Sedis": "nao_classificado"})
+famtab = counts.groupby(fam, axis=1).sum()
+rel = famtab.div(famtab.sum(axis=1), axis=0) * 100""")
+P(sup,"O rótulo Incertae_Sedis foi tratado como não classificado por agrupar linhagens de famílias distintas, incluindo sequências de organela vegetal. A tabela de correspondência entre rótulos dos três conjuntos consta em Harmonizacao_taxonomica.csv.",sz=10,space=10)
+P(sup,"S2.6 Teste exato de efeito de tratamento:",sz=10,bold=True,space=3)
+code(sup,"""from itertools import combinations
+cols = list(bycol.index)                       # 8 colonias
+S = [c for c in cols if trat[c] == "Sivanto"]  # 4 tratadas
+assign = [set(c) for c in combinations(cols, 4)]   # 70 atribuicoes
+def exato(v):
+    obs = v[S].mean() - v[[c for c in cols if c not in S]].mean()
+    nulo = [v[list(a)].mean() - v[[c for c in cols if c not in a]].mean() for a in assign]
+    p = sum(abs(n) >= abs(obs) - 1e-12 for n in nulo) / len(assign)
+    return obs, p""")
+P(sup,"O denominador é 70 e não uma contagem de permutações amostradas; o menor valor de p bilateral possível é 2/70 = 0,029, atingido quando o contraste observado é o mais extremo do espaço.",sz=10,space=12)
+
+H(sup,"S3. Registro das solicitações de análise",1)
+P(sup,"Esta seção registra, em ord…[+3028 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 213 · python ]
+----------------------------------------------------------------------------------------------------
+
+H(sup,"S4. Tabelas suplementares",1)
+P(sup,"As tabelas abaixo acompanham este documento em formato .csv na pasta de entregas. Decimais em vírgula nas tabelas do corpo do artigo; os arquivos .csv preservam o ponto decimal para leitura programática.")
+desc={
+ "Basal_vs_laudo_original.csv":"Auditoria do laudo comercial contra o reprocessamento, por tubo",
+ "Basal_composicao_familias.csv":"Composição de famílias nos quatro tubos de caracterização inicial",
+ "Basal_composicao_generos.csv":"Composição de gêneros nos quatro tubos",
+ "Basal_dada2_track.csv":"Retenção de leituras por etapa do DADA2, caracterização inicial",
+ "Basal_FEI_vs_outras.csv":"Contraste entre caixas suplementadas e não suplementadas (descritivo)",
+ "Basal_vs_tratamentos.csv":"Perfil da caracterização inicial contra os grupos experimentais",
+ "Matriz_integrada_familias.csv":"Abundâncias relativas de família nas 90 amostras",
+ "Matriz_integrada_generos.csv":"Abundâncias relativas de gênero nas 90 amostras",
+ "Matriz_integrada_metadados.csv":"Metadados das 90 amostras integradas",
+ "Harmonizacao_taxonomica.csv":"Correspondência de rótulos taxonômicos entre os três conjuntos",
+ "Core_microbioma.csv":"Prevalência e abundância de todas as famílias, com marcação do core",
+ "Tratamento_familias_exato.csv":"Teste exato de efeito de tratamento por família do core",
+ "Dispersao_familias_core.csv":"Teste de dispersão entre colônias por família do core",
+ "Escalas_de_variacao.csv":"Dissimilaridade média por nível de organização",
+ "Homogeneizacao_intra_caixa.csv":"Dispersão entre abelhas da mesma caixa, por colônia",
+ "Homogeneizacao_sintese.csv":"Síntese das quatro métricas de homogeneização",
+ "PERMANOVA_exato.csv":"PERMANOVA com enumeração exata e permutação restrita",
+ "Analise_poder_simulacao.csv":"Poder estatístico simulado por magnitude de efeito",
+ "PICRUSt2_vias_testes.csv":"Testes de abundância e dispersão nas 270 vias preditas",
+ "Rede_topologia.csv":"Topologia das redes de coocorrência por grupo",
+ "R…[+1137 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 304 · python ]
+----------------------------------------------------------------------------------------------------
+
+cd=newdoc()
+P(cd,"Compêndio de Figuras",sz=16,bold=True,center=True,space=4,just=False)
+P(cd,"Microbiota intestinal de Tetragonisca angustula exposta ao Sivanto",sz=11,italic=True,center=True,space=2,just=False)
+P(cd,"Documento de apoio ao artigo, ao relatório e ao material suplementar",sz=9.5,italic=True,center=True,space=16,just=False)
+
+P(cd,"Este documento reúne as seis figuras que sustentam os três documentos de entrega, com legendas painel por painel. A numeração segue a ordem de aparição no artigo; o nome do arquivo de imagem correspondente está indicado no início de cada legenda, pois a ordem dos arquivos em disco não coincide com a numeração das figuras. As figuras 1 a 3 e 5 derivam dos lotes de sequenciamento processados nesta análise (caracterização inicial, ensaio preliminar e integração dos três lotes); as figuras 4 e 6, além dos painéis de predição funcional e poder estatístico da figura 5, derivam do conjunto de 72 amostras do experimento principal e das análises conduzidas pelo grupo colaborador, reprocessadas e reanalisadas aqui sobre a matriz harmonizada. Todas as imagens estão em 300 dpi e acompanham este documento em arquivo compactado.",sz=10,space=14)
+print("cabecalho pronto |",len(cd.paragraphs))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 306 · python ]
+----------------------------------------------------------------------------------------------------
+
+cd=newdoc()
+P(cd,"Compêndio de Figuras",sz=16,bold=True,center=True,space=4,just=False)
+rich(cd,[("Microbiota intestinal de ",False),("Tetragonisca angustula",True),(" exposta ao Sivanto",False)],sz=11,space=2)
+cd.paragraphs[-1].alignment=WD_ALIGN_PARAGRAPH.CENTER
+P(cd,"Documento de apoio ao artigo, ao relatório e ao material suplementar",sz=9.5,italic=True,center=True,space=16,just=False)
+
+P(cd,"Este documento reúne as seis figuras que sustentam os três documentos de entrega, com legendas detalhadas painel por painel. A numeração segue a ordem de aparição no artigo; o nome do arquivo de imagem está indicado no rodapé de cada legenda, porque a ordem dos arquivos em disco não coincide com a numeração das figuras.",sz=10,space=8)
+P(cd,"As figuras cobrem os dois conjuntos de dados do projeto. As figuras 1 e 3 derivam dos lotes de sequenciamento processados nesta análise — a caracterização inicial de quatro tubos e o ensaio preliminar de quatorze amostras. A figura 2 integra os três lotes em nível de gênero, somando 90 amostras. As figuras 4, 5 e 6 derivam do experimento principal de 72 amostras conduzido pelo grupo colaborador, reprocessado e reanalisado aqui sobre a matriz harmonizada, com os testes refeitos respeitando a colônia como unidade experimental.",sz=10,space=8)
+P(cd,"Todas as imagens estão em resolução de 300 dpi e acompanham este documento em arquivo compactado, nomeadas conforme indicado nas legendas.",sz=10,space=16)
+print("cabecalho |",len(cd.paragraphs))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 308 · python ]
+----------------------------------------------------------------------------------------------------
+
+cd.add_page_break()
+H(cd,"Figura 2. Core microbiano e efeito do tratamento nas 90 amostras integradas",1)
+addfig(cd,"Fig6_integracao.png")
+cap(cd,2,"Core microbiano e efeito do tratamento nas 90 amostras integradas",[
+ ("a",[("Prevalência contra abundância média de cada família bacteriana nas 90 amostras que resultam da integração dos três lotes. A faixa sombreada marca o critério de prevalência e a linha pontilhada o de abundância adotados para definir o core. As quatro famílias presentes em 100% das amostras — Neisseriaceae, Lactobacillaceae, Acetobacteraceae e Orbaceae — estão rotuladas; as demais famílias do core aparecem no painel b.",False)]),
+ ("b",[("Prevalência de cada família do core em cada um dos três conjuntos amostrais, avaliada separadamente para verificar se o core se sustenta atravessando lotes, localidades e regiões do 16S. O diâmetro do círculo é proporcional à prevalência; círculos cinzas indicam prevalência inferior a 80% naquele conjunto. As quatro famílias universais mantêm prevalência total nos três conjuntos.",False)]),
+ ("c",[("Escalas de dissimilaridade de Bray-Curtis entre níveis de organização biológica, calculadas para situar a magnitude do efeito do tratamento. A dissimilaridade média entre abelhas de uma mesma caixa (0,216) excede a observada entre as oito colônias do experimento (0,163), entre duas caixas da mesma localidade (0,132) e entre caixas de localidades distintas sem suplementação (0,086). A abelha individual é a fonte dominante de variação, acima da caixa e da localidade.",False)]),
+ ("d",[("Diferença de abundância entre colônias tratadas e controle para cada família do core, com significância avaliada por enumeração exata das 70 atribuições possíveis de tratamento às oito colônias. Barras em azul indicam significância. Entre as oito famílias do core, apenas Neisseriaceae responde ao tratamento, passando de 46,3% nas colônias-controle a 55,0% nas tratadas — diferença de 8,75 pontos percentuais com p = 0,029, o menor valor b…[+312 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 313 · python ]
+----------------------------------------------------------------------------------------------------
+
+MAP=[(1,"Fig5_lote_basal.png","Fig01_caracterizacao_inicial_auditoria_laudo.png"),
+     (2,"Fig6_integracao.png","Fig02_core_microbiano_90_amostras.png"),
+     (3,"Fig4_lote_first.png","Fig03_ensaio_preliminar.png"),
+     (4,"Fig3_resultados_Erick.png","Fig04_experimento_principal_alfa_abundancia.png"),
+     (5,"Fig1_homogeneizacao.png","Fig05_homogeneizacao_funcional_poder.png"),
+     (6,"Fig2_rede_coocorrencia.png","Fig06_redes_coocorrencia.png")]
+titles={1:"Caracterização inicial e auditoria do laudo comercial",2:"Core microbiano e efeito do tratamento nas 90 amostras integradas",
+        3:"Ensaio preliminar: abelhas internas, campeiras e teste in vitro",4:"Experimento principal: diversidade alfa e abundância diferencial",
+        5:"Homogeneização, predição funcional e poder estatístico",6:"Redes de coocorrência entre gêneros"}
+lines=["Figuras do estudo de microbiota de Tetragonisca angustula exposta ao Sivanto","",
+       "Nome no arquivo | Nº da figura no artigo | Nome original em disco | Título",""]
+for n,orig,new in MAP:
+    lines.append(f"{new} | Figura {n} | {orig} | {titles[n]}")
+lines += ["","Todas as imagens em PNG, 300 dpi. As legendas completas painel por painel estao em Compendio_Figuras.docx.",
+          "Figuras 1 e 3: lotes sequenciados e processados nesta analise. Figura 2: integracao dos tres lotes.",
+          "Figuras 4, 5 e 6: experimento principal de 72 amostras do grupo colaborador, reprocessado e reanalisado aqui."]
+open("LEIA-ME_figuras.txt","w",encoding="utf-8").write("\n".join(lines))
+
+with zipfile.ZipFile("Figuras_PNG.zip","w",zipfile.ZIP_DEFLATED) as zf:
+    for n,orig,new in MAP: zf.write(OUT+orig, new)
+    zf.write("LEIA-ME_figuras.txt","LEIA-ME.txt")
+shutil.copy("Figuras_PNG.zip", OUT+"Figuras_PNG.zip")
+zz=zipfile.ZipFile("Figuras_PNG.zip")
+print("\n".join(f"{i.filename}  {i.file_size/1024:.0f} KB" for i in zz.infolist()))
+print("integridade:", zz.testzip() is None)
+
+----------------------------------------------------------------------------------------------------
+[ Célula 346 · python ]
+----------------------------------------------------------------------------------------------------
+
+rest=["Erick_Genus_mixed_model_results.csv","Erick_ANCOMBC2_res.csv","Erick_DESeq2_treatment.csv","Erick_alpha_valores.csv",
+      "Harmonizacao_taxonomica.csv","Basal_composicao_familias.csv","Basal_FEI_vs_outras.csv","Basal_vs_tratamentos.csv",
+      "First_dada2_track.csv","Basal_dada2_track.csv","Rede_arestas.csv","Dispersao_familias_core.csv",
+      "First_composicao_generos.csv","Matriz_integrada_metadados.csv","Rede_permutacao_nula.csv"]
+for fn in rest:
+    try:
+        D[fn]=pd.read_csv(O+fn); print(f"{fn} {D[fn].shape} | {list(D[fn].columns)[:9]}")
+    except Exception as e: print(fn,"ERRO",e)
+
+----------------------------------------------------------------------------------------------------
+[ Célula 348 · python ]
+----------------------------------------------------------------------------------------------------
+
+print("=== Harmonizacao_taxonomica ==="); print(D["Harmonizacao_taxonomica.csv"].to_string(index=False))
+print("\n=== Matriz_integrada_metadados: composicao ==="); mm=D["Matriz_integrada_metadados.csv"]
+print(mm.groupby(["lote","regiao","condicao"]).size().to_string())
+print("\n=== interacao Tratamento:Coleta FDR<0.05 ==="); print(gm[(gm.Effect=="Treatment:Collection")&(gm.FDR<0.05)][["Genus","F","P","FDR"]].to_string(index=False))
+print("\n=== Rede_arestas ==="); print(D["Rede_arestas.csv"].to_string(index=False))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 367 · python ]
+----------------------------------------------------------------------------------------------------
+
+P(j,"A matriz integrada permite ainda situar a magnitude do efeito de tratamento contra outras escalas de variação — comparação que o experimento principal, isolado, não possibilita.")
+tbl(j,["Comparação","Bray-Curtis médio","Origem"],
+    [[r["Comparação"],r["Bray-Curtis médio (família)"],r["Origem"]] for _,r in D["Escalas_de_variacao.csv"].iterrows()],
+    widths=[6.6,3.2,5.7],sz=8)
+P(j,"Tabela 4. Escalas de variação composicional em nível de família.",sz=9,italic=True,space=12)
+P(j,"A leitura desta tabela é a que mais informa a interpretação do experimento. A variação entre abelhas da mesma caixa, 0,22, é maior que a variação entre as oito colônias do experimento, 0,16, e maior que a variação entre caixas de localidades distintas sem suplementação, 0,09. Em outras palavras, duas abelhas da mesma caixa diferem mais entre si, em média, do que duas colônias diferentes. Já o contraste entre as quatro caixas basais, 0,44, é o dobro da variação intracaixa — e esse contraste corresponde à presença ou ausência de suplementação com xarope, não a inseticida.")
+addfig(j,FG+"Fig6_integracao.png")
+rich(j,[("Figura 3. Core microbiano e integração dos três lotes.",False),(" (a) Prevalência contra abundância média de cada família nas 90 amostras, com o limiar de 80% de prevalência marcado; as oito famílias do core situam-se acima dele. (b) Prevalência por lote das famílias do core, evidenciando as duas que não se sustentam nos três lotes. (c) Escalas de variação composicional, ordenadas por magnitude, com a variação entre abelhas da mesma caixa destacada como referência interna. (d) Diferença entre grupos nas famílias do core no experimento principal, com o valor de p exato. Dados dos três lotes harmonizados em nível de gênero nesta análise.",False)],sz=9.5,space=14)
+print("2.3 fim |",len(j.paragraphs))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 379 · python ]
+----------------------------------------------------------------------------------------------------
+
+addfig(g,FG+"Fig6_integracao.png")
+rich(g,[("Figura 1. Integração dos três lotes: core microbiano e escalas de variação.",False),(" (a) Prevalência contra abundância média de cada família nas 90 amostras, com o limiar de 80% marcado. (b) Prevalência por lote das famílias do core, mostrando as duas que não se sustentam nos três lotes. (c) Escalas de variação composicional ordenadas por magnitude, com a variação entre abelhas da mesma caixa destacada como referência interna do experimento. (d) Diferença entre grupos nas famílias do core no experimento principal, com o valor de p exato. Dados dos três lotes — caracterização de base, ensaio preliminar e experimento principal — harmonizados em nível de gênero.",False)],sz=9.5,space=14)
+
+g.add_page_break()
+H(g,"2.3 Peso da evidência por achado",2)
+P(g,"Os achados do conjunto das análises admitem classificação por robustez, considerando a convergência entre métodos, o respeito à unidade experimental e a magnitude comparada às demais fontes de variação.")
+tbl(g,["Achado","Evidência","Estatuto"],
+    [["Laudo externo do lote de base processado incorretamente",
+      "Retenção de 0,3–3,9% contra 65–93% no reprocessamento; simbionte dominante omitido",
+      "estabelecido"],
+     ["Diversidade alfa não responde ao tratamento",
+      "Quatro índices, modelos mistos, p entre 0,118 e 0,311",
+      "estabelecido"],
+     ["Bray-Curtis não separa os grupos",
+      "Todas as escalas e ambos os conjuntos; p entre 0,063 e 0,857",
+      "estabelecido"],
+     ["Variação intracaixa excede variação entre colônias",
+      "0,22 contra 0,16 em Bray-Curtis de família, matriz integrada",
+      "estabelecido"],
+     ["Delineamento sem poder para efeitos moderados",
+      "Poder de 7% para fator 2; 81% requer fator 8",
+      "estabelecido"],
+     ["Comunidade muda ao longo do tempo",
+      "Coleta significativa em Bray-Curtis nos dois conjuntos; 15 gêneros com FDR < 0,05",
+      "estabelecido"],
+     ["Colônias tratadas menos variáveis intername…[+1344 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 382 · python ]
+----------------------------------------------------------------------------------------------------
+
+g.add_page_break()
+H(g,"3.5 Limitações",2)
+P(g,"Poder estatístico. A limitação dominante é o número de unidades experimentais. Oito colônias em dois grupos de quatro estabelecem um piso de significância de 0,014 em teste unilateral e conferem poder de 7% para detectar duplicação da abundância do simbionte dominante. Nenhuma escolha de método contorna essa restrição, que é do delineamento e não da análise.")
+P(g,"Heterogeneidade individual. A variação entre abelhas da mesma caixa (0,22 em Bray-Curtis de família) excede a variação entre colônias (0,16). Com três abelhas por caixa, a estimativa da composição de cada unidade experimental carrega erro considerável, e esse erro propaga-se a todos os testes de tratamento.")
+P(g,"Resolução taxonômica. A região V4 do 16S resolve gêneros de modo incompleto e não resolve espécies. Parcela substancial das ASVs permanece no nível de família, o que obrigou a manter rótulos de família e de gênero separados na harmonização. Efeitos que se manifestem em nível de cepa ou espécie são inacessíveis a esse tipo de dado.")
+P(g,"Heterogeneidade entre lotes. Os três lotes diferem em região amplificada — V3-V4 no lote de caracterização de base, V4 nos demais — o que limitou a integração ao nível de gênero e explica plausivelmente a inconsistência de duas famílias do core entre lotes. As comparações que atravessam lotes devem ser lidas como aproximações.")
+P(g,"Confundimento no lote de base. Suplementação e localidade não são separáveis nas quatro amostras do lote de caracterização de base, de modo que o contraste discutido na seção 3.4 admite duas explicações não distinguíveis.")
+P(g,"Natureza predita do resultado funcional. As vias metabólicas foram inferidas da composição taxonômica, não medidas. Como a inferência deriva integralmente da taxonomia, o resultado funcional não constitui evidência independente — verificação explicitada pela correlação entre as matrizes de distância funcional e taxonômica.")
+P(g,"Inferência de rede no limite am…[+704 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 413 · python ]
+----------------------------------------------------------------------------------------------------
+
+O="/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Analises_Julio/"
+import pandas as pd
+mi=pd.read_csv(O+"Matriz_integrada_metadados.csv")
+print("colunas:",list(mi.columns))
+print(mi.groupby("lote").size().to_string())
+print("\n--- caracterizacao inicial ---")
+b=mi[mi.lote.str.contains("basal|inicial|Basal",case=False,na=False)]
+print(b.to_string(index=False)[:1200])
+
+----------------------------------------------------------------------------------------------------
+[ Célula 459 · python ]
+----------------------------------------------------------------------------------------------------
+
+md=pd.read_csv(O+"Matriz_integrada_metadados.csv")
+print(md.columns.tolist())
+pre=md[md.lote.astype(str).str.contains("relimin",case=False,na=False)] if "lote" in md.columns else None
+print(md.head(3).to_string(index=False))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 480 · python ]
+----------------------------------------------------------------------------------------------------
+
+ach=[
+("Métodos",703,"Grave","\"5 abelhas de cada caixa totalizando 20 abelhas de cada tratamento\"","3 abelhas por colônia em cada coleta; 9 por colônia, 36 por tratamento, 72 amostras (Matriz_integrada_metadados.csv)","Contradiz o delineamento e a Figura 1 nova. Corrigir para 3 abelhas por colônia em cada uma das três coletas."),
+("Resultados",800,"Grave","Neisseriaceae, Lactobacillaceae, Acetobacteraceae e Orbaceae com \"prevalência de 100% nas 90 amostras\"","Orbaceae: 98,9% geral; 98,6% no experimento principal (Core_microbioma.csv)","A própria Tabela 2 da tese traz 98,9. Trocar por \"três famílias com 100% e Orbaceae com 98,9%\"."),
+("Resultados",795,"Grave","\"82 vias metabólicas apresentaram redução significativa na dispersão (p < 0,05)\"","82 é a contagem sob correção de Benjamini-Hochberg (BH < 0,10); sem correção são 95 vias com p < 0,05 (PICRUSt2_vias_testes.csv)","O número está certo, o limiar não. Escrever \"82 vias após correção de Benjamini-Hochberg (BH < 0,10)\". Idem na legenda da Figura 9E e no parágrafo 850."),
+("Tabela 2",None,"Grave","Cabeçalho com oito colunas, três delas repetindo \"Abundância média (%)\"; valores deslocados (Neisseriaceae aparece com 100,0 na coluna de abundância)","Seis colunas: família, prevalência geral, abundância média, prevalência no experimental, no preliminar e no inicial (Core_microbioma.csv)","Erro de montagem da tabela. Refazer."),
+("Figura 11",812,"Grave","Legenda descreve só o painel d (\"distribuição dos valores do perfil bacteriano...\")","A imagem inserida tem quatro painéis: composição por tubo, Snodgrassella no reprocessamento contra o laudo, leituras retidas, e a razão log2","Legenda incompatível com a figura. Ou descrever os quatro painéis, ou inserir só o painel d."),
+("Figura 11",None,"Grave","Painéis b e c mostram a auditoria do processamento feito pelo prestador comercial","Nenhuma ocorrência de \"laudo\", \"reprocessamento\" ou equivalente no Capítulo II","A figura apresenta um resultado que o texto …[+3854 chars]

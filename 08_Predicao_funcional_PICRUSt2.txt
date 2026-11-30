@@ -1,0 +1,879 @@
+====================================================================================================
+Predição funcional, teste por via e dependência entre os sinais funcional e taxonômico
+====================================================================================================
+
+Tese: Efeitos do Sivanto na morfologia, caracteristicas bionomicas e na abundancia e
+composicao da microbiota intestinal de Tetragonisca angustula - Capitulo II
+Arquivo de reprodutibilidade: objetivo, parametros aplicados e codigo executado.
+
+====================================================================================================
+
+1. OBJETIVO
+
+Predizer o conteúdo funcional das comunidades a partir das sequências do 16S, testar diferença de abundância e de
+dispersão via a via entre os tratamentos, e determinar em que medida esse resultado é independente do taxonômico.
+
+====================================================================================================
+
+2. PROCEDIMENTO E PARAMETROS APLICADOS
+
+Predição por PICRUSt2 a partir das ASVs, com acompanhamento do NSTI. Teste via a via, de abundância média e de
+dispersão, com correção de Benjamini-Hochberg. A dependência entre os sinais foi quantificada por teste de
+Mantel (correlação de Spearman entre matrizes de distância, 999 permutações), contra UniFrac ponderada, Bray-
+Curtis e UniFrac não ponderada. O resultado registra explicitamente que a predição funcional não constitui
+evidência independente da taxonômica.
+
+Arquivos de resultado produzidos:
+
+  - PICRUSt2_vias_testes.csv
+
+====================================================================================================
+
+3. CODIGO EXECUTADO
+
+Reproduzido tal como executado, na ordem das celulas. Nenhuma edicao posterior foi feita.
+
+----------------------------------------------------------------------------------------------------
+[ Célula 30 · bash ]
+----------------------------------------------------------------------------------------------------
+
+set -e
+D="/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Stingless_bee_project_documents/25151Mot_N26059_Brazil"
+O="/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Analises_Julio"
+mkdir -p "$O/picrust2_input"
+echo "=== looking for rep-seqs / biom ==="
+find "$D" -maxdepth 3 \( -name '*.biom' -o -name '*dna-sequences*' -o -name '*rep*seq*' \) ! -name '*Zone*' | head -20
+echo "=== diversity_analysis folder ==="
+ls "/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Stingless_bee_project_documents/25151Mot_N26059_Brazil_diversity_analysis/" | grep -v Zone
+
+----------------------------------------------------------------------------------------------------
+[ Célula 34 · bash ]
+----------------------------------------------------------------------------------------------------
+
+set -e
+D="/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Stingless_bee_project_documents/25151Mot_N26059_Brazil/dada2_output_exported"
+O="/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Analises_Julio"
+cd "$O"
+rm -rf picrust2_out
+picrust2_pipeline.py -s "$D/dna-sequences.fasta" -i "$D/feature-table.biom" \
+  -o picrust2_out -p 8 --stratified --wide_table 2>&1 | tail -25
+echo "=== EXIT $? ==="
+find picrust2_out -maxdepth 2 -name '*.tsv.gz' -o -maxdepth 2 -name '*.txt.gz' | sort
+
+----------------------------------------------------------------------------------------------------
+[ Célula 35 · bash ]
+----------------------------------------------------------------------------------------------------
+
+O="/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Analises_Julio"
+echo "=== Analises_Julio ==="; find "$O" -maxdepth 2 | head -40
+echo "=== picrust2 key outputs ==="; ls -la "$O/picrust2_out/" 2>/dev/null | head
+find "$O/picrust2_out" -name '*.tsv.gz' 2>/dev/null | sort
+echo "=== workspace ==="; ls -la . out_julio 2>/dev/null | head -20
+echo "=== R libs ==="; Rscript -e 'cat(rownames(installed.packages())[grepl("glmnet|SpiecEasi|huge|pulsar|igraph",rownames(installed.packages()))],"\n")' 2>/dev/null
+
+----------------------------------------------------------------------------------------------------
+[ Célula 36 · bash ]
+----------------------------------------------------------------------------------------------------
+
+set -e
+D="/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Stingless_bee_project_documents/25151Mot_N26059_Brazil/dada2_output_exported"
+O="/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Analises_Julio"
+cd "$O"; rm -rf picrust2_out
+picrust2_pipeline.py -s "$D/dna-sequences.fasta" -i "$D/feature-table.biom" \
+  -o picrust2_out -p 8 --wide_table 2>&1 | tail -15
+echo "=== EXIT OK ==="
+find picrust2_out -maxdepth 2 -name '*.tsv.gz' | sort
+
+----------------------------------------------------------------------------------------------------
+[ Célula 37 · bash ]
+----------------------------------------------------------------------------------------------------
+
+D="/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Stingless_bee_project_documents/25151Mot_N26059_Brazil/dada2_output_exported"
+O="/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Analises_Julio"
+cd "$O"
+if [ -f picrust2_out/pathways_out/path_abun_unstrat.tsv.gz ]; then echo "ALREADY DONE"; exit 0; fi
+if pgrep -f picrust2_pipeline >/dev/null; then echo "ALREADY RUNNING pid=$(pgrep -f picrust2_pipeline|head -1)"; exit 0; fi
+rm -rf picrust2_out
+setsid nohup picrust2_pipeline.py -s "$D/dna-sequences.fasta" -i "$D/feature-table.biom" \
+  -o picrust2_out -p 8 --wide_table > picrust2.log 2>&1 < /dev/null &
+disown
+sleep 20
+echo "launched, pid=$(pgrep -f picrust2_pipeline | head -1)"; tail -3 picrust2.log
+
+----------------------------------------------------------------------------------------------------
+[ Célula 38 · bash ]
+----------------------------------------------------------------------------------------------------
+
+O="/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Analises_Julio"; cd "$O"
+ps -o etime=,cmd= -p $(pgrep -f picrust2_pipeline|head -1) 2>/dev/null
+echo "--- outputs so far ---"; find picrust2_out -maxdepth 2 2>/dev/null | head -20
+echo "--- log tail ---"; tail -5 picrust2.log 2>/dev/null || echo "(no log - launched without redirect)"
+
+----------------------------------------------------------------------------------------------------
+[ Célula 39 · bash ]
+----------------------------------------------------------------------------------------------------
+
+D="/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Stingless_bee_project_documents/25151Mot_N26059_Brazil/dada2_output_exported"
+O="/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Analises_Julio"; cd "$O"
+rm -rf picrust2_out picrust2.log
+cat > run_picrust2.sh <<'EOS'
+#!/bin/bash
+cd "/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Analises_Julio"
+D="/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Stingless_bee_project_documents/25151Mot_N26059_Brazil/dada2_output_exported"
+picrust2_pipeline.py -s "$D/dna-sequences.fasta" -i "$D/feature-table.biom" -o picrust2_out -p 6 --wide_table
+echo "PICRUST2_EXIT=$?"
+EOS
+chmod +x run_picrust2.sh
+setsid nohup ./run_picrust2.sh > picrust2.log 2>&1 < /dev/null &
+disown
+sleep 45
+echo "pid: $(pgrep -f 'run_picrust2.sh' | head -1)"
+tail -4 picrust2.log; echo "--- files ---"; find picrust2_out -maxdepth 1 2>/dev/null
+
+----------------------------------------------------------------------------------------------------
+[ Célula 40 · bash ]
+----------------------------------------------------------------------------------------------------
+
+O="/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Analises_Julio"; cd "$O"
+echo "=== log ==="; cat picrust2.log 2>/dev/null | head -30
+echo "=== which ==="; which picrust2_pipeline.py; echo "=== direct smoke test ==="
+picrust2_pipeline.py --help 2>&1 | head -5
+
+----------------------------------------------------------------------------------------------------
+[ Célula 41 · bash ]
+----------------------------------------------------------------------------------------------------
+
+O="/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Analises_Julio"; cd "$O"
+free -g | head -2
+echo "=== existing ==="; find picrust2_out -maxdepth 2 2>/dev/null | head; ls
+
+----------------------------------------------------------------------------------------------------
+[ Célula 42 · bash ]
+----------------------------------------------------------------------------------------------------
+
+O="/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Analises_Julio"; cd "$O"
+D="/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Stingless_bee_project_documents/25151Mot_N26059_Brazil/dada2_output_exported"
+mkdir -p picrust2_out
+place_seqs.py -s "$D/dna-sequences.fasta" -o picrust2_out/out.tre -p 2 \
+  --intermediate picrust2_out/place_int 2>&1 | tail -6
+echo "EXIT=$?"; ls -la picrust2_out/out.tre 2>/dev/null && grep -c ';' picrust2_out/out.tre
+
+----------------------------------------------------------------------------------------------------
+[ Célula 63 · bash ]
+----------------------------------------------------------------------------------------------------
+
+O="/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Analises_Julio"; cd "$O"
+set -e
+hsp.py -i 16S -t picrust2_out/out.tre -o picrust2_out/marker_predicted_and_nsti.tsv.gz -p 2 -n 2>&1 | tail -3
+echo "--- 16S ok ---"
+hsp.py -i EC -t picrust2_out/out.tre -o picrust2_out/EC_predicted.tsv.gz -p 2 2>&1 | tail -3
+echo "--- EC ok ---"
+hsp.py -i KO -t picrust2_out/out.tre -o picrust2_out/KO_predicted.tsv.gz -p 2 2>&1 | tail -3
+echo "--- KO ok ---"
+ls -la picrust2_out/*.tsv.gz
+python -c "
+import pandas as pd
+n=pd.read_csv('picrust2_out/marker_predicted_and_nsti.tsv.gz',sep='\t')
+print('NSTI: min %.3f median %.3f max %.3f  | frac>2: %.3f'%(n.metadata_NSTI.min(),n.metadata_NSTI.median(),n.metadata_NSTI.max(),(n.metadata_NSTI>2).mean()))
+print('16S copy number median:',n['16S_rRNA_Count'].median())"
+
+----------------------------------------------------------------------------------------------------
+[ Célula 65 · bash ]
+----------------------------------------------------------------------------------------------------
+
+set -e
+O="/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Analises_Julio"; cd "$O"
+D="/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Stingless_bee_project_documents/25151Mot_N26059_Brazil/dada2_output_exported"
+ls -la picrust2_out/*.tsv.gz
+metagenome_pipeline.py -i "$D/feature-table.biom" -m picrust2_out/marker_predicted_and_nsti.tsv.gz \
+  -f picrust2_out/EC_predicted.tsv.gz -o picrust2_out/EC_metagenome_out --strat_out 2>&1 | tail -4
+echo "--- metagenome ok ---"
+pathway_pipeline.py -i picrust2_out/EC_metagenome_out/pred_metagenome_contrib.tsv.gz \
+  -o picrust2_out/pathways_out -p 3 2>&1 | tail -4
+echo "--- pathways ok ---"
+find picrust2_out -name '*.tsv.gz' | sort
+
+----------------------------------------------------------------------------------------------------
+[ Célula 66 · bash ]
+----------------------------------------------------------------------------------------------------
+
+O="/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Analises_Julio"; cd "$O"
+add_descriptions.py -i picrust2_out/pathways_out/path_abun_unstrat.tsv.gz -m METACYC \
+  -o picrust2_out/pathways_out/path_abun_unstrat_descrip.tsv.gz 2>&1|tail -2
+add_descriptions.py -i picrust2_out/EC_metagenome_out/pred_metagenome_unstrat.tsv.gz -m EC \
+  -o picrust2_out/EC_metagenome_out/pred_metagenome_unstrat_descrip.tsv.gz 2>&1|tail -2
+python -c "
+import pandas as pd
+p=pd.read_csv('picrust2_out/pathways_out/path_abun_unstrat_descrip.tsv.gz',sep='\t')
+n=pd.read_csv('picrust2_out/EC_metagenome_out/weighted_nsti.tsv.gz',sep='\t')
+print('pathways:',p.shape[0],'| samples:',p.shape[1]-2)
+print('weighted NSTI: min %.3f median %.3f max %.3f'%(n.weighted_NSTI.min(),n.weighted_NSTI.median(),n.weighted_NSTI.max()))
+print(p.iloc[:3,:4].to_string())"
+
+----------------------------------------------------------------------------------------------------
+[ Célula 67 · python ]
+----------------------------------------------------------------------------------------------------
+
+PC=OUT+"picrust2_out/"
+pw=pd.read_csv(PC+"pathways_out/path_abun_unstrat_descrip.tsv.gz",sep="\t")
+desc=pw.set_index("pathway")["description"]
+pwa=pw.set_index("pathway").drop(columns=["description"])
+pwa=pwa[[c for c in ft.columns]]                     # align sample order
+pwrel=pwa.div(pwa.sum(0),axis=1)                     # relative pathway abundance per bee
+pwagg=pwrel.T.groupby(grp).mean().T[ids]             # colony-aggregated
+print("pathways:",pwagg.shape,"| nonzero pathways:",(pwagg.sum(1)>0).sum())
+
+# keep pathways present in >=50% of colony-samples and >=0.01% mean abundance
+kp=pwagg.index[((pwagg>0).mean(1)>=0.5)&(pwagg.mean(1)>=1e-4)]
+Pw=pwagg.loc[kp]
+print("pathways tested:",len(kp))
+
+# --- 1. overall functional beta diversity: exact PERMANOVA on Bray-Curtis of pathways
+dmp=bd("braycurtis",Pw.T.values,ids=ids)
+Gp=gower(dmp)
+obsF,obsR2=F_term(Gp,m24)
+Fs=np.array([F_term(Gp,m24.assign(Treatment=["Sivanto" if c in a else "syrup" for c in m24.Colony]))[0] for a in assign])
+p_func=(Fs>=obsF-1e-12).sum()/len(Fs)
+oA,oB,per=wi_stats(dmp,set(siv)); obsh=oB-oA
+nullh=np.array([(lambda x:x[1]-x[0])(wi_stats(dmp,a)[:2]) for a in assign])
+p_h=(nullh>=obsh-1e-12).sum()/len(nullh)
+print(f"\nFUNCTIONAL beta (Bray-Curtis on MetaCyc pathways): Treatment R2={obsR2:.4f} F={obsF:.3f} exact p={p_func:.4f}")
+print(f"functional within-group dist: Sivanto {oA:.4f} vs xarope {oB:.4f} (razao {oA/oB:.3f}) exact p={p_h:.4f}")
+print("  per collection Siv/xar:",{c:(round(per[(c,'A')],4),round(per[(c,'B')],4)) for c in COLS})
+
+----------------------------------------------------------------------------------------------------
+[ Célula 68 · python ]
+----------------------------------------------------------------------------------------------------
+
+def exact_pair(vec_by_sample, stat="mean"):
+    """exact test over 70 colony assignments; returns obs, p_two, p_one(syrup>Siv)"""
+    v=vec_by_sample
+    def s(a_set):
+        m=m24.Colony.isin(a_set).values
+        if stat=="mean": return v[~m].mean()-v[m].mean()
+        return (pd.Series(v[~m]).groupby(m24.Collection.values[~m]).std().mean()
+                - pd.Series(v[m]).groupby(m24.Collection.values[m]).std().mean())
+    obs=s(set(siv)); null=np.array([s(a) for a in assign])
+    return obs,(np.abs(null)>=abs(obs)-1e-12).mean(),(null>=obs-1e-12).mean()
+
+rows=[]
+for pth in Pw.index:
+    v=Pw.loc[pth].values
+    d_obs,d_p2,d_p1=exact_pair(v,"mean")
+    s_obs,s_p2,s_p1=exact_pair(v,"sd")
+    rows.append([pth,desc.get(pth,""),v.mean()*100,
+                 v[m24.Colony.isin(siv).values].mean()*100, v[~m24.Colony.isin(siv).values].mean()*100,
+                 d_p2, s_p1])
+pd_res=pd.DataFrame(rows,columns=["via","descricao","abund_media_pct","media_Sivanto_pct","media_xarope_pct",
+                                  "p_abundancia_2caudas","p_dispersao_1cauda"])
+pd_res["p_abund_BH"]=st.false_discovery_control(pd_res.p_abundancia_2caudas.values,method="bh")
+pd_res["p_disp_BH"]=st.false_discovery_control(pd_res.p_dispersao_1cauda.values,method="bh")
+pd_res=pd_res.sort_values("p_dispersao_1cauda")
+print("vias com p_dispersao no minimo atingivel (0.0143):",(pd_res.p_dispersao_1cauda<=0.0143+1e-9).sum(),"de",len(pd_res))
+print("vias com p_abundancia BH<0.10:",(pd_res.p_abund_BH<0.10).sum())
+print("vias com p_dispersao BH<0.10:",(pd_res.p_disp_BH<0.10).sum())
+print("\ntop 15 por dispersao:")
+print(pd_res.head(15)[["descricao","abund_media_pct","media_Sivanto_pct","media_xarope_pct","p_dispersao_1cauda","p_disp_BH"]].round(4).to_string(index=False))
+pd_res.to_csv(OUT+"PICRUSt2_vias_testes.csv",index=False)
+
+----------------------------------------------------------------------------------------------------
+[ Célula 69 · python ]
+----------------------------------------------------------------------------------------------------
+
+from scipy.spatial.distance import squareform
+from skbio.stats.distance import mantel
+for nm,dm in [("weighted UniFrac",wu),("Bray-Curtis taxon",bray),("unweighted UniFrac",uu)]:
+    r,pm,n=mantel(dmp,dm,method="spearman",permutations=999)
+    print(f"Mantel funcional vs {nm:20s} rho={r:.3f} p={pm:.4f}")
+
+# how many pathways are essentially driven by Snodgrassella abundance?
+snod=gm["Snodgrassella"].reindex(ids).values
+cors=np.array([st.spearmanr(Pw.loc[p].values,snod).statistic for p in Pw.index])
+print(f"\n|rho| com Snodgrassella: mediana {np.median(np.abs(cors)):.3f}; vias com |rho|>0.7: {(np.abs(cors)>0.7).sum()}/{len(cors)}")
+top=pd_res.head(82).via
+ct=np.array([st.spearmanr(Pw.loc[p].values,snod).statistic for p in top])
+print(f"entre as 82 vias com dispersao reduzida: |rho| mediano {np.median(np.abs(ct)):.3f}")
+
+----------------------------------------------------------------------------------------------------
+[ Célula 77 · python ]
+----------------------------------------------------------------------------------------------------
+
+import shutil, glob
+for f in ["Fig1_homogeneizacao.png","Fig2_rede_coocorrencia.png"]:
+    shutil.copy(f,OUT+f)
+for f in glob.glob("out_julio/*.csv"): shutil.copy(f,OUT+os.path.basename(f))
+for f in ["handoff/genus_counts_72.csv","handoff/meta_72.csv"]:
+    shutil.copy(f,OUT+os.path.basename(f))
+# consolidated summary table
+summary=pd.DataFrame([
+ ["Composicao (weighted UniFrac)","Efeito do tratamento na composicao media","R2=0,137","p=0,057 (exato, 70 atribuicoes)","Nao significativo; o valor 0,022 do e-mail vinha de permutacao aleatoria"],
+ ["Composicao (Bray-Curtis)","Efeito do tratamento","R2=0,041","p=0,857 (exato)","Sem efeito"],
+ ["Homogeneizacao (weighted UniFrac)","Colonias tratadas mais parecidas entre si","razao 0,54","p=0,043 (exato, 1 cauda)","PRINCIPAL RESULTADO taxonomico"],
+ ["Homogeneizacao (unweighted UniFrac)","Idem, presenca/ausencia","razao 1,04","p=0,614","Nao e perda de taxons raros"],
+ ["Dispersao de Snodgrassella","DP entre colonias","razao 3,02","p=0,014 (minimo atingivel)","Principal genero responsavel"],
+ ["Funcional - composicao (MetaCyc)","Efeito do tratamento nas vias","R2=0,055","p=0,543 (exato)","Sem efeito no nivel medio"],
+ ["Funcional - homogeneizacao","Colonias tratadas mais parecidas","razao 0,52","p=0,014 (minimo atingivel)","RESULTADO MAIS FORTE; consistente nas 3 coletas"],
+ ["Vias individuais (n=270)","Diferenca de abundancia","0 vias","BH<0,10: nenhuma","Nenhuma via difere em nivel"],
+ ["Vias individuais (n=270)","Reducao de dispersao","82 vias","BH<0,10","Mesmo padrao no espaco funcional"],
+ ["Rede de co-ocorrencia","Arestas Sivanto vs xarope","1 vs 5","p=0,080 (permutacao)","Sugestivo, nao significativo; estabilidade StARS baixa"],
+ ["Mantel funcional vs taxonomico","Independencia dos sinais","rho=0,80","p=0,001","PICRUSt2 NAO e evidencia independente"],
+ ["Poder estatistico","Efeito minimo detectavel (80%)","~8x em Snodgrassella","R2~0,27","Desenho detecta so efeitos muito grandes"],
+],columns=["analise","pergunta","efei…[+125 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 78 · bash ]
+----------------------------------------------------------------------------------------------------
+
+O="/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Analises_Julio"; cd "$O"
+rm -f .ok picrust2.log run_picrust2.sh; rmdir picrust2_input 2>/dev/null
+du -sh picrust2_out; ls
+
+----------------------------------------------------------------------------------------------------
+[ Célula 80 · bash ]
+----------------------------------------------------------------------------------------------------
+
+O="/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Analises_Julio"
+cp "$O/Relatorio_Analises_Julio.md" "$O/Resumo_resultados.csv" "$O/PICRUSt2_vias_testes.csv" .
+ls -la Relatorio_Analises_Julio.md Resumo_resultados.csv PICRUSt2_vias_testes.csv
+
+----------------------------------------------------------------------------------------------------
+[ Célula 83 · bash ]
+----------------------------------------------------------------------------------------------------
+
+cd "/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration"
+echo "=== Figuras ==="; ls -la Figuras 2>/dev/null | grep -v Zone
+echo "=== project_documents ==="; ls Stingless_bee_project_documents | grep -v Zone
+echo "=== diversity_analysis ==="; ls Stingless_bee_project_documents/25151Mot_N26059_Brazil_diversity_analysis/ | grep -v Zone
+echo "=== other dirs ==="; find . -maxdepth 2 -type d | grep -v Zone | grep -v picrust2_out
+
+----------------------------------------------------------------------------------------------------
+[ Célula 196 · python ]
+----------------------------------------------------------------------------------------------------
+
+for f_ in ["Resultados_Erick.csv","PERMANOVA_exato.csv","First_PERMANOVA.csv","First_interna_vs_campeira.csv","Rede_topologia.csv","Analise_poder_simulacao.csv","PICRUSt2_vias_testes.csv"]:
+    d=pd.read_csv(OUT+f_); print(f"=== {f_} ({d.shape[0]}x{d.shape[1]}) ==="); print(d.to_string(index=False)[:1400]); print()
+
+----------------------------------------------------------------------------------------------------
+[ Célula 197 · python ]
+----------------------------------------------------------------------------------------------------
+
+re_=pd.read_csv(OUT+"Resultados_Erick.csv")
+print(re_.iloc[8:].to_string(index=False))
+pic=pd.read_csv(OUT+"PICRUSt2_vias_testes.csv")
+print("\n=== PICRUSt2 ===")
+print("vias:",len(pic),"| abund q<0,05:",(pic.p_abund_BH<0.05).sum(),"| dispersao q<0,05:",(pic.p_disp_BH<0.05).sum(),
+      "| dispersao p<0,05 brutos:",(pic.p_dispersao_1cauda<0.05).sum(),"| min q dispersao:",round(pic.p_disp_BH.min(),4))
+ea=pd.read_csv(OUT+"Erick_alpha_lmer.csv"); print("\n=== alpha (modelos mistos) ===\n",ea.to_string(index=False)[:800])
+
+----------------------------------------------------------------------------------------------------
+[ Célula 205 · python ]
+----------------------------------------------------------------------------------------------------
+
+H(doc,"3.5 Diversidade, gêneros e funções preditas não respondem",2)
+rich(doc,[("O efeito sobre ",False),("Neisseriaceae",True),
+ (" não se traduz em alteração detectável nas demais dimensões avaliadas. Nenhum dos quatro índices de diversidade alfa responde ao tratamento em modelos lineares mistos com colônia como efeito aleatório (Observed F = 3,32, p = 0,118; Shannon F = 2,68, p = 0,153; Simpson F = 1,23, p = 0,311; Chao1 F = 3,26, p = 0,121). A interação entre tratamento e coleta aproxima-se do limiar apenas para Simpson (F = 3,05, p = 0,055).",False)])
+rich(doc,[("Em nível de gênero, os modelos mistos aplicados a 36 gêneros não identificam nenhum efeito de tratamento (menor FDR = 0,440), enquanto 15 gêneros respondem à coleta e 5 à interação — isto é, o tempo estrutura a comunidade, o tratamento não. O ANCOM-BC2 aplicado a 33 táxons também não detecta efeito de tratamento (menor q = 0,867). O DESeq2 sobre pseudo-réplicas por colônia sinaliza três táxons de baixa abundância (",False),
+ ("Lysobacteraceae",True),(" log₂FC = +7,52, p",False),("adj",False),(" = 0,009; ",False),("Segniliparus",True),(" log₂FC = −5,61, p",False),("adj",False),
+ (" = 0,009; ",False),("Secundilactobacillus",True),(" log₂FC = −4,31, p",False),("adj",False),
+ (" = 0,044); nenhum deles integra o core e a magnitude dos coeficientes, em táxons raros, é característica de instabilidade de estimativa em contagens esparsas.",False)])
+rich(doc,[("A predição funcional por PICRUSt2 avaliou 270 vias metabólicas e não encontrou nenhuma com abundância diferencial após correção (menor q = 1,000). Curiosamente, 95 vias apresentaram valores de p brutos inferiores a 0,05 no teste unilateral de dispersão — todas na direção de menor dispersão entre colônias tratadas — mas nenhuma sobrevive à correção (menor q = 0,055). O padrão é sugestivo e converge com o resultado da seção seguinte, sem constituir evidência conclusiva.",False)])
+
+H(doc,"3.6 Indício de homogeneização, não confirmado",2)
+rich(doc,[("A hipóte…[+1758 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 211 · python ]
+----------------------------------------------------------------------------------------------------
+
+sup=newdoc()
+P(sup,"Material Suplementar",sz=16,bold=True,center=True,space=4,just=False)
+P(sup,"Microbiota intestinal de Tetragonisca angustula exposta ao Sivanto",sz=11,italic=True,center=True,space=16,just=False)
+H(sup,"S1. Reprodutibilidade e ambiente computacional",1)
+P(sup,"Todo o processamento aqui documentado foi executado em Linux com R 4.3 e Python 3.13. Os pacotes principais: dada2 1.30, phyloseq, vegan, SpiecEasi, ANCOMBC, DESeq2, lme4 e lmerTest em R; pandas, numpy, scipy, matplotlib e biom-format em Python; cutadapt e PICRUSt2 como executáveis externos. A base de referência taxonômica é SILVA 138.2 (conjunto até gênero).")
+P(sup,"Nos testes de efeito de tratamento não há semente aleatória a registrar: a enumeração das 70 atribuições é exaustiva e determinística. Os demais componentes aleatórios usaram sementes fixas — 100 no DADA2, 3 nas permutações restritas de coleta (999 permutações), 11 na simulação de poder, 7 na permutação de rede. O SpiecEasi rodou com ncores = 1 para reprodutibilidade.")
+P(sup,"As análises de diversidade alfa, modelos mistos por gênero, ANCOM-BC2 e DESeq2 do experimento principal foram executadas a partir de scripts previamente estabelecidos no projeto e não são reproduzidas neste anexo.")
+
+H(sup,"S2. Comandos de processamento das sequências",1)
+def code(d,t,sz=8):
+    p=d.add_paragraph(); p.paragraph_format.space_after=Pt(3); p.paragraph_format.left_indent=Cm(0.4)
+    r=p.add_run(t); r.font.name="Consolas"; r.font.size=Pt(sz)
+    return p
+P(sup,"S2.1 Remoção de iniciadores (cutadapt), bibliotecas V3-V4 da caracterização inicial:",sz=10,bold=True,space=3)
+code(sup,"""for f in "$B"/*_R1_*.fastq.gz; do
+  s=$(basename "$f" | sed 's/_R1_.*//')
+  cutadapt -g CCTACGGGRSGCAGCAG -G GGACTACHVGGGTWTCTAAT \\
+    --discard-untrimmed -o basal_trimmed/${s}_R1.fastq.gz \\
+    -p basal_trimmed/${s}_R2.fastq.gz "$f" "${f/_R1_/_R2_}"
+done""")
+P(sup,"Para as bibliotecas V4 (ensaio preliminar), o iniciador direto é GTGYCAGCMGCCGCGGTA e o reverso G…[+1526 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 213 · python ]
+----------------------------------------------------------------------------------------------------
+
+H(sup,"S4. Tabelas suplementares",1)
+P(sup,"As tabelas abaixo acompanham este documento em formato .csv na pasta de entregas. Decimais em vírgula nas tabelas do corpo do artigo; os arquivos .csv preservam o ponto decimal para leitura programática.")
+desc={
+ "Basal_vs_laudo_original.csv":"Auditoria do laudo comercial contra o reprocessamento, por tubo",
+ "Basal_composicao_familias.csv":"Composição de famílias nos quatro tubos de caracterização inicial",
+ "Basal_composicao_generos.csv":"Composição de gêneros nos quatro tubos",
+ "Basal_dada2_track.csv":"Retenção de leituras por etapa do DADA2, caracterização inicial",
+ "Basal_FEI_vs_outras.csv":"Contraste entre caixas suplementadas e não suplementadas (descritivo)",
+ "Basal_vs_tratamentos.csv":"Perfil da caracterização inicial contra os grupos experimentais",
+ "Matriz_integrada_familias.csv":"Abundâncias relativas de família nas 90 amostras",
+ "Matriz_integrada_generos.csv":"Abundâncias relativas de gênero nas 90 amostras",
+ "Matriz_integrada_metadados.csv":"Metadados das 90 amostras integradas",
+ "Harmonizacao_taxonomica.csv":"Correspondência de rótulos taxonômicos entre os três conjuntos",
+ "Core_microbioma.csv":"Prevalência e abundância de todas as famílias, com marcação do core",
+ "Tratamento_familias_exato.csv":"Teste exato de efeito de tratamento por família do core",
+ "Dispersao_familias_core.csv":"Teste de dispersão entre colônias por família do core",
+ "Escalas_de_variacao.csv":"Dissimilaridade média por nível de organização",
+ "Homogeneizacao_intra_caixa.csv":"Dispersão entre abelhas da mesma caixa, por colônia",
+ "Homogeneizacao_sintese.csv":"Síntese das quatro métricas de homogeneização",
+ "PERMANOVA_exato.csv":"PERMANOVA com enumeração exata e permutação restrita",
+ "Analise_poder_simulacao.csv":"Poder estatístico simulado por magnitude de efeito",
+ "PICRUSt2_vias_testes.csv":"Testes de abundância e dispersão nas 270 vias preditas",
+ "Rede_topologia.csv":"Topologia das redes de coocorrência por grupo",
+ "R…[+1137 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 218 · python ]
+----------------------------------------------------------------------------------------------------
+
+for q in ['spiec.easi','picrust2_pipeline','lmerTest','ancombc2','pseudo_count','nlambda','lambda.min.ratio','rep.num','stars']:
+    r=host.archive.search(q,k=3)
+    print("###",q)
+    if isinstance(r,dict): r=r.get('results',r.get('hits',[]))
+    for h in (r or [])[:3]:
+        s=h.get('snippet') or h.get('text') or str(h)
+        print("  -",s[:400].replace("\n"," "))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 222 · bash ]
+----------------------------------------------------------------------------------------------------
+
+echo "=== erickr ==="; /home/bioinfo/.claude-science/conda/envs/erickr/bin/Rscript -e 'p<-c("phyloseq","vegan","lme4","lmerTest","ANCOMBC","DESeq2","ape");for(x in p)cat(sprintf("%-10s %s\n",x,ifelse(requireNamespace(x,quietly=TRUE),as.character(packageVersion(x)),"-")))' 2>/dev/null
+echo "=== dada2env ==="; /home/bioinfo/.claude-science/conda/envs/dada2env/bin/Rscript -e 'cat("dada2",as.character(packageVersion("dada2")),"| R",as.character(getRversion()),"\n")' 2>/dev/null
+echo "=== picrust2 env ==="; /home/bioinfo/.claude-science/conda/envs/picrust2/bin/picrust2_pipeline.py --version 2>&1 | head -2
+/home/bioinfo/.claude-science/conda/envs/picrust2/bin/cutadapt --version 2>&1 | head -1
+echo "=== python ==="; python3 -c "import scipy,numpy,pandas,sys;print('python',sys.version.split()[0],'| scipy',scipy.__version__,'| numpy',numpy.__version__,'| pandas',pandas.__version__)"
+
+----------------------------------------------------------------------------------------------------
+[ Célula 223 · bash ]
+----------------------------------------------------------------------------------------------------
+
+for e in erickr netbee picrust2; do
+  R="/home/bioinfo/.claude-science/conda/envs/$e/bin/Rscript"
+  [ -x "$R" ] && echo "--- $e ---" && $R -e 'p<-c("phyloseq","ANCOMBC","DESeq2");for(x in p)cat(sprintf("%-8s %s\n",x,ifelse(requireNamespace(x,quietly=TRUE),as.character(packageVersion(x)),"-")))' 2>/dev/null
+done
+echo "=== cutadapt ==="; for e in picrust2 python; do P="/home/bioinfo/.claude-science/conda/envs/$e/bin/cutadapt"; [ -x "$P" ] && echo "$e: $($P --version)"; done
+which cutadapt 2>/dev/null && cutadapt --version
+
+----------------------------------------------------------------------------------------------------
+[ Célula 225 · bash ]
+----------------------------------------------------------------------------------------------------
+
+find /home/bioinfo/.claude-science/conda/envs -maxdepth 4 -name "cutadapt*" 2>/dev/null | head -5
+for e in picrust2 python dada2env; do
+  P="/home/bioinfo/.claude-science/conda/envs/$e/bin/python"
+  [ -x "$P" ] && v=$($P -c "import cutadapt;print(cutadapt.__version__)" 2>/dev/null) && echo "$e: cutadapt $v"
+done
+python3 -c "import cutadapt;print('workspace python: cutadapt',cutadapt.__version__)" 2>/dev/null || echo "cutadapt: instalado via pip efêmero na sessão de processamento (nao persistiu)"
+
+----------------------------------------------------------------------------------------------------
+[ Célula 230 · bash ]
+----------------------------------------------------------------------------------------------------
+
+O="/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Analises_Julio"
+echo "=== Tratamento_familias_exato.csv ==="; cat "$O/Tratamento_familias_exato.csv"
+echo; echo "=== Dispersao_familias_core.csv ==="; head -4 "$O/Dispersao_familias_core.csv"
+echo; echo "=== Analise_poder_simulacao.csv ==="; cat "$O/Analise_poder_simulacao.csv"
+echo; echo "=== PICRUSt2_vias_testes.csv (cols) ==="; head -2 "$O/PICRUSt2_vias_testes.csv"
+
+----------------------------------------------------------------------------------------------------
+[ Célula 246 · python ]
+----------------------------------------------------------------------------------------------------
+
+from docx.text.paragraph import Paragraph
+ps=rd.paragraphs
+p22, p23 = ps[22], ps[23]
+
+def settext(p, text, bold=False, sz=11):
+    for r in list(p.runs): r._element.getparent().remove(r._element)
+    r=p.add_run(text); r.bold=bold; r.font.size=Pt(sz)
+    p.alignment=WD_ALIGN_PARAGRAPH.JUSTIFY
+    return p
+
+# --- paragrafo de abertura: origens, ambiente computacional ---
+settext(p22,
+"As análises seguem duas origens, mantidas separadas ao longo do relatório. As conduzidas pelo Dr. Erick Motta (Texas A&M) compreendem diversidade alfa por modelos mistos, diversidade beta por PERMANOVA e três abordagens de abundância diferencial (modelos mistos por gênero, ANCOM-BC2 e DESeq2 em formato pseudobulk). As análises complementares conduzidas na UEM compreendem predição funcional, inferência de rede de co-ocorrência, um teste dirigido sobre a variabilidade entre colônias, análise de poder estatístico e o processamento integral do lote preliminar. Todas as chamadas de função, com os respectivos argumentos, estão reproduzidas a seguir e no material suplementar.")
+
+anchor=p22
+anchor=ins_after(anchor,"Ambiente computacional", bold=True, sz=11, space=3)
+anchor=ins_after(anchor,
+"As análises em R usaram R 4.3.3 com dada2 1.30.0, phyloseq 1.46.0 e 1.50.0, vegan 2.7.1 e 2.7.5, lme4 1.1.37, lmerTest 3.1.3, ANCOMBC 2.4.0, DESeq2 1.42.0, SpiecEasi 1.1.2, igraph 2.1.4 e ape 5.8.1. As análises em Python usaram Python 3.11.15 com scipy 1.17.1, numpy 2.4.6 e pandas 2.3.3. A predição funcional usou PICRUSt2 2.6.3 e a remoção de iniciadores, cutadapt 5. A base de referência taxonômica é a SILVA 138.2, conjunto de treinamento até gênero. Os ambientes foram mantidos separados por análise, o que explica as duas versões de phyloseq e de vegan.")
+
+anchor=ins_after(anchor,"Processamento bioinformático dos lotes reprocessados", bold=True, sz=11, space=3)
+anchor=ins_after(anchor,
+"Lote preliminar (V4). Remoção de iniciadores com cutadapt em modo pareado (-g GTGYCAGCMGCCGCGGTA -G GGACTACHVGGGTWTCTAAT -…[+1124 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 248 · python ]
+----------------------------------------------------------------------------------------------------
+
+anchor=ins_after(anchor,"Análises complementares", bold=True, sz=11, space=3)
+anchor=ins_after(anchor,
+"Enumeração exata do espaço de atribuições. Com oito colônias divididas em dois grupos de quatro, existem apenas 70 formas distintas de atribuir as colônias aos grupos. Esse espaço é pequeno o bastante para ser enumerado por completo, o que torna desnecessária a amostragem aleatória de permutações usada por padrão nos pacotes estatísticos. Todos os testes de tratamento nas análises complementares empregam enumeração exata das 70 atribuições, geradas por itertools.combinations, com o valor de p calculado como a proporção de atribuições cujo contraste iguala ou excede o observado. O teste dispensa semente aleatória e é reprodutível bit a bit.")
+anchor=ins_after(anchor,
+"O piso de significância depende da lateralidade do teste. Em teste unilateral, o menor valor atingível é 1/70 = 0,0143, correspondente ao caso em que a atribuição observada é a mais extrema do espaço em uma direção. Em teste bilateral, o piso é 2/70 = 0,0286, porque a atribuição espelhada tem contraste de mesma magnitude e sinal oposto. Os arquivos de resultados registram as duas caudas em colunas separadas, e cada valor citado no relatório indica qual delas está sendo reportada. Todo teste unilateral é sinalizado como exploratório, pela razão evidente de que a direção do efeito não foi predita antes de olhar os dados.")
+anchor=ins_after(anchor,
+"Teste de variabilidade entre colônias. A dispersão foi calculada como distância média entre as colônias de um mesmo grupo, no espaço de Bray-Curtis, weighted UniFrac e unweighted UniFrac, e comparada entre grupos pela razão entre as duas médias, com p por enumeração exata. O teste por gênero e por família aplicou o mesmo procedimento aos desvios-padrão entre colônias, com correção de Benjamini-Hochberg sobre o conjunto de táxons.")
+anchor=ins_after(anchor,
+"Predição funcional. picrust2_pipeline.py sobre a tabela de ASVs e as sequências representativas do lote…[+2113 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 257 · python ]
+----------------------------------------------------------------------------------------------------
+
+import pandas as pd
+res={f: pd.read_csv(OUT+f) for f in ["Teste_homogeneizacao.csv","PICRUSt2_vias_testes.csv","Analise_poder_simulacao.csv",
+                                    "Rede_topologia.csv","First_interna_vs_campeira.csv","First_PERMANOVA.csv","PERMANOVA_exato.csv"]}
+pic=res["PICRUSt2_vias_testes.csv"]
+print("PICRUSt2: vias =",len(pic),"| abund p<0.05 =",(pic.p_abundancia_2caudas<0.05).sum(),
+      "| disp 1cauda p<0.05 =",(pic.p_dispersao_1cauda<0.05).sum(),
+      "| disp BH<0.05 =",(pic.p_disp_BH<0.05).sum())
+pw=res["Analise_poder_simulacao.csv"]
+print("poder: fold=2 ->",float(pw[pw.fold_Snodgrassella==2.0].power.iloc[0]),
+      "| fold=8 ->",float(pw[pw.fold_Snodgrassella==8.0].power.iloc[0]))
+th=res["Teste_homogeneizacao.csv"]
+print("\nhomogeneizacao:"); print(th[["metrica","razao_Siv_xar","p_exato_1cauda","p_exato_2caudas"]].to_string(index=False))
+iv=res["First_interna_vs_campeira.csv"]
+print("\ninterna vs campeira: f_Lactobacillaceae",iv[iv.taxon=="f_Lactobacillaceae"][["interna_%","campeira_%","dif_pp","p_exato","BH"]].to_string(index=False))
+print("\ntaxons testados:",len(iv))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 258 · python ]
+----------------------------------------------------------------------------------------------------
+
+pic=res["PICRUSt2_vias_testes.csv"]
+print("p_disp_1cauda <0.05:",(pic.p_dispersao_1cauda<0.05).sum(),
+      "| <=0.0429:",(pic.p_dispersao_1cauda<=0.0429).sum(),
+      "| <=0.0286:",(pic.p_dispersao_1cauda<=0.0286).sum(),
+      "| ==0.0143:",(pic.p_dispersao_1cauda<=0.0143).sum())
+print("p_abund_2caudas <0.05:",(pic.p_abundancia_2caudas<0.05).sum(),"| min:",pic.p_abundancia_2caudas.min(),"| BH min:",pic.p_abund_BH.min())
+print("p_disp BH min:",pic.p_disp_BH.min())
+# direcao: Sivanto menos disperso
+print("\nvias com p_disp<=0.0286:",(pic.p_dispersao_1cauda<=0.0286).sum())
+print("colunas:",list(pic.columns))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 270 · python ]
+----------------------------------------------------------------------------------------------------
+
+al=pd.read_csv(OUT+"Erick_alpha_lmer.csv") if os.path.exists(OUT+"Erick_alpha_lmer.csv") else None
+print(al.to_string(index=False) if al is not None else "sem arquivo")
+print("\nq maximo abundancia PICRUSt2:",pic.p_abund_BH.max(),"| min:",pic.p_abund_BH.min())
+print("vias p_disp<0.05:",(pic.p_dispersao_1cauda<0.05).sum())
+print("\nTratamento core:"); print(pd.read_csv(OUT+"Tratamento_familias_exato.csv").head(2).to_string(index=False))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 272 · python ]
+----------------------------------------------------------------------------------------------------
+
+sd=Document(OUT+"Material_Suplementar.docx")
+fixes=[
+ ("Todo o processamento aqui documentado foi executado em Linux com R 4.3 e Python 3.13.",
+  "Todo o processamento aqui documentado foi executado em Linux com R 4.3.3 e Python 3.11.15."),
+ ("Os pacotes principais: dada2 1.30, phyloseq, vegan, SpiecEasi, ANCOMBC, DESeq2, lme4 e lmerTest em R; pandas, numpy, scipy, matplotlib e biom-format em Python; cutadapt e PICRUSt2 como executáveis externos.",
+  "Os pacotes principais: dada2 1.30.0, phyloseq 1.46.0 e 1.50.0, vegan 2.7.1 e 2.7.5, SpiecEasi 1.1.2, igraph 2.1.4, ANCOMBC 2.4.0, DESeq2 1.42.0, lme4 1.1.37, lmerTest 3.1.3 e ape 5.8.1 em R; pandas 2.3.3, numpy 2.4.6 e scipy 1.17.1 em Python; cutadapt 5 e PICRUSt2 2.6.3 como executáveis externos."),
+ ("Os demais componentes aleatórios usaram sementes fixas — 100 no DADA2, 3 nas permutações restritas de coleta (999 permutações), 11 na simulação de poder, 7 na permutação de rede.",
+  "Os demais componentes aleatórios usaram sementes fixas — 100 no DADA2, 123 nos PERMANOVA do colaborador, 3 nas permutações restritas de coleta (999 permutações), 11 na simulação de poder, 42 no ajuste das redes e 7 na permutação de rede."),
+ ("O denominador é 70 e não uma contagem de permutações amostradas; o menor valor de p bilateral possível é 2/70 = 0,029, atingido quando o contraste observado é o mais extremo do espaço.",
+  "O denominador é 70 e não uma contagem de permutações amostradas. O piso de significância depende da lateralidade: 2/70 = 0,029 em teste bilateral e 1/70 = 0,014 em teste unilateral, porque a atribuição espelhada produz contraste de mesma magnitude e sinal oposto. Os arquivos de resultados registram as duas caudas em colunas separadas."),
+]
+n=0
+for old,new in fixes:
+    for p in sd.paragraphs:
+        if p.text.strip()==old.strip():
+            for r in list(p.runs): r._element.getparent().remove(r._element)
+            r=p.add_run(new); r.font.size=Pt(11); p.alignment=WD_ALIGN_PARAGRAPH.JUSTIFY
+            n+=1; br…[+45 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 274 · python ]
+----------------------------------------------------------------------------------------------------
+
+def rep(p, text):
+    for r in list(p.runs): r._element.getparent().remove(r._element)
+    r=p.add_run(text); r.font.size=Pt(11); p.alignment=WD_ALIGN_PARAGRAPH.JUSTIFY
+
+rep(sd.paragraphs[3],
+"Todo o processamento aqui documentado foi executado em Linux com R 4.3.3 e Python 3.11.15. Os pacotes principais: dada2 1.30.0, phyloseq 1.46.0 e 1.50.0, vegan 2.7.1 e 2.7.5, SpiecEasi 1.1.2, igraph 2.1.4, ANCOMBC 2.4.0, DESeq2 1.42.0, lme4 1.1.37, lmerTest 3.1.3 e ape 5.8.1 em R; pandas 2.3.3, numpy 2.4.6, scipy 1.17.1, matplotlib e biom-format em Python; cutadapt 5 e PICRUSt2 2.6.3 como executáveis externos. As duas versões de phyloseq e de vegan refletem ambientes mantidos separados por análise. A base de referência taxonômica é SILVA 138.2 (conjunto de treinamento até gênero).")
+rep(sd.paragraphs[4],
+"Nos testes de efeito de tratamento não há semente aleatória a registrar: a enumeração das 70 atribuições é exaustiva e determinística. Os demais componentes aleatórios usaram sementes fixas — 100 no DADA2, 123 nos PERMANOVA do colaborador, 3 nas permutações restritas de coleta (999 permutações), 11 na simulação de poder, 42 no ajuste das redes e 7 na permutação de rede. O SpiecEasi rodou com ncores = 1 para reprodutibilidade.")
+sd.save(OUT+"Material_Suplementar.docx"); sd.save("Material_Suplementar.docx")
+c=Document(OUT+"Material_Suplementar.docx")
+print("verificacao:")
+print(" 3.11.15:", "3.11.15" in c.paragraphs[3].text, "| 3.13 ausente:", "3.13" not in c.paragraphs[3].text)
+print(" sementes 42/123:", all(s in c.paragraphs[4].text for s in ["42","123"]))
+print(" piso bilateral+unilateral:", any("1/70 = 0,014" in p.text and "2/70 = 0,029" in p.text for p in c.paragraphs))
+print(" paragrafos:",len(c.paragraphs),"| tabelas:",len(c.tables))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 275 · python ]
+----------------------------------------------------------------------------------------------------
+
+sd=Document(OUT+"Material_Suplementar.docx")
+# helpers locais (o kernel perdeu code/H/P deste doc)
+def H2(d,t,lvl=1):
+    p=d.add_paragraph(); p.style=d.styles[f"Heading {lvl}"]
+    r=p.add_run(t); r.font.size=Pt(13 if lvl==1 else 11); r.bold=True
+    p.paragraph_format.space_before=Pt(10); p.paragraph_format.space_after=Pt(4); return p
+def P2(d,t,sz=11,bold=False,space=6):
+    p=d.add_paragraph(); r=p.add_run(t); r.bold=bold; r.font.size=Pt(sz)
+    p.alignment=WD_ALIGN_PARAGRAPH.JUSTIFY; p.paragraph_format.space_after=Pt(space); return p
+def C2(d,t,sz=8):
+    p=d.add_paragraph(); p.paragraph_format.space_after=Pt(3); p.paragraph_format.left_indent=Cm(0.4)
+    r=p.add_run(t); r.font.name="Consolas"; r.font.size=Pt(sz); return p
+
+H2(sd,"S5. Comandos das análises complementares",1)
+P2(sd,"S5.1 Predição funcional (PICRUSt2):",sz=10,bold=True,space=3)
+C2(sd,"""picrust2_pipeline.py -s dna-sequences.fasta -i feature-table.biom \\
+  -o picrust2_out -p 8 --wide_table""")
+P2(sd,"Resultaram 270 vias MetaCyc. Cada via foi submetida a teste exato bilateral de abundância e unilateral de dispersão entre colônias, com correção de Benjamini-Hochberg dentro de cada família de testes.",sz=10,space=10)
+P2(sd,"S5.2 Rede de co-ocorrência (SpiecEasi):",sz=10,bold=True,space=3)
+C2(sd,"""library(SpiecEasi); library(igraph)
+run_net <- function(csv, label, reps=50){
+  X <- as.matrix(read.csv(csv, row.names=1, check.names=FALSE))
+  set.seed(42)
+  se <- spiec.easi(X, method="mb", lambda.min.ratio=1e-2, nlambda=30,
+                   pulsar.params=list(rep.num=reps, seed=42, ncores=1))
+  g  <- adj2igraph(getRefit(se), vertex.attr=list(name=colnames(X)))
+  bw <- symBeta(getOptBeta(se), mode="maxabs")
+  list(g=g, beta=bw, label=label)
+}
+# topologia
+data.frame(arestas=gsize(g), densidade=edge_density(g),
+           transitividade=transitivity(g, type="global"),
+           modularidade=modularity(cluster_louvain(g)),
+           componentes=components(g)$no)""")
+P2(sd,"Ajustada para o conjunto compl…[+1343 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 311 · python ]
+----------------------------------------------------------------------------------------------------
+
+cd.add_page_break()
+H(cd,"Figura 5. Homogeneização, predição funcional e poder estatístico",1)
+addfig(cd,"Fig1_homogeneizacao.png")
+cap(cd,5,"Homogeneização, predição funcional e poder estatístico",[
+ ("a",[("Dispersão média entre as três abelhas de uma mesma caixa, em UniFrac ponderado, ao longo das três coletas. As colônias tratadas mantêm dispersão praticamente constante (0,092 a 0,108), enquanto as colônias-controle aumentam a dispersão de 0,117 em T1 para 0,226 em T3. O contraste global atinge p = 0,043 em teste unilateral por enumeração exata das atribuições de tratamento; trata-se de resultado exploratório, com lateralidade escolhida a priori pela hipótese de homogeneização.",False)]),
+ ("b",[("Dispersão intra-caixa nas duas variantes do UniFrac. A métrica ponderada, sensível a abundância, separa os grupos (0,097 nas tratadas contra 0,179 nas controle; p = 0,043 unilateral); a métrica não ponderada, sensível apenas a presença e ausência, não os separa (0,325 contra 0,312; p = 0,61). O padrão indica redistribuição de abundâncias entre táxons já presentes, e não perda de linhagens.",False)]),
+ ("c",[("Razão log₂ entre os desvios-padrão de abundância entre colônias, controle sobre tratadas, para os nove gêneros mais abundantes. Valores positivos indicam menor variação entre as colônias tratadas. Barras em azul marcam p ≤ 0,05 em enumeração exata; ",False),("Snodgrassella",True),(", ",False),("Secundilactobacillus",True),(" e a família Lactobacillaceae atingem esse limiar. A convergência concentra-se nos táxons dominantes.",False)]),
+ ("d",[("Distância funcional média entre colônias por coleta, sobre as vias metabólicas preditas por PICRUSt2. O padrão reproduz o observado na composição taxonômica: as colônias tratadas mantêm-se mais próximas entre si nas três coletas (p = 0,014).",False)]),
+ ("e",[("Valores de p para diferença de nível de abundância contra valores de p para redução de dispersão, via por via, nas vias metabólicas preditas. As linhas pontilhadas ma…[+869 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 315 · python ]
+----------------------------------------------------------------------------------------------------
+
+ad=Document(OUT+"Artigo_Microbiota_Jatai.docx")
+def settext(p,text,sz=10):
+    for r in p.runs[1:]: r._element.getparent().remove(r._element)
+    if p.runs: p.runs[0].text=text; p.runs[0].font.size=Pt(sz)
+    else:
+        r=p.add_run(text); r.font.size=Pt(sz)
+
+n=0
+for p in ad.paragraphs:
+    if p.text.startswith("Figura 5."):
+        settext(p,"Figura 5. Homogeneização, predição funcional e poder estatístico. (a) Dispersão entre abelhas da mesma caixa em UniFrac ponderado, por coleta. (b) A mesma dispersão nas variantes ponderada e não ponderada do UniFrac. (c) Razão log₂ entre desvios-padrão de abundância entre colônias, controle sobre tratadas, para os nove gêneros dominantes; barras em azul indicam p ≤ 0,05 na enumeração exata. (d) Distância funcional entre colônias sobre vias preditas por PICRUSt2. (e) Diferença de nível contra redução de dispersão, via por via. (f) Curva de poder por simulação para mudanças em Snodgrassella com quatro colônias por grupo. A direção é consistente com redução de variação nas colônias tratadas, sem significância robusta.")
+        n+=1
+    elif p.text.startswith("Figura 6."):
+        settext(p,"Figura 6. Redes de coocorrência entre gêneros nas colônias tratadas e controle. (a, b) Redes das colônias tratadas e controle, com nós e escala idênticos; o diâmetro do nó é proporcional à abundância média e a espessura da aresta à força da associação. Todas as arestas detectadas são positivas em ambos os grupos, e por isso compartilham a mesma cor. (c) Distribuição nula da diferença no número de arestas, por enumeração das 25 atribuições de tratamento às colônias com rede estimável; a diferença observada de quatro arestas cai dentro da distribuição nula (p = 0,23).")
+        n+=1
+assert n==2, n
+# italico em Snodgrassella nas legendas
+for p in ad.paragraphs:
+    if p.text.startswith(("Figura 5.","Figura 6.")) and "Snodgrassella" in p.text:
+        t=p.runs[0].text; sz=p.runs[0].font.size
+        for r in list(p.runs): r._element.getparent()…[+394 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 341 · python ]
+----------------------------------------------------------------------------------------------------
+
+pic=pd.read_csv(O+"PICRUSt2_vias_testes.csv"); print("PICRUSt2",pic.shape,list(pic.columns))
+print("vias com dispersao reduzida p<=0.05:",(pic[[c for c in pic.columns if "disp" in c.lower()][0]]<=0.05).sum() if any("disp" in c.lower() for c in pic.columns) else "?")
+print(pic.head(3).to_string(index=False))
+print("\n=== First_interna_vs_campeira (top) ==="); print(D["First_interna_vs_campeira.csv"].head(5).to_string(index=False))
+print("\n=== Teste_homogeneizacao ==="); print(D["Teste_homogeneizacao.csv"][["metrica","dist_intra_Sivanto","dist_intra_xarope","p_exato_1cauda","p_exato_2caudas","Siv_T1","Siv_T2","Siv_T3","xar_T1","xar_T2","xar_T3"]].to_string(index=False))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 447 · python ]
+----------------------------------------------------------------------------------------------------
+
+vp=pd.read_csv(O+"PICRUSt2_vias_testes.csv")
+print("colunas:",list(vp.columns),"| n vias:",len(vp))
+for c in vp.columns:
+    if vp[c].dtype!=object and "p" in c.lower():
+        print(f"  {c}: <0,05 -> {(vp[c]<0.05).sum()}")
+nul=pd.read_csv(O+"Rede_permutacao_nula.csv")["diff_nulo"]
+print("\nnula: n =",len(nul),"| >=4:",(nul>=4).sum(),"| p =",round((nul>=4).mean(),3))
+print("\nhomog intra-caixa:")
+hi=pd.read_csv(O+"Homogeneizacao_intra_caixa.csv"); print(hi.columns.tolist()); print(hi.head(4).to_string(index=False))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 477 · python ]
+----------------------------------------------------------------------------------------------------
+
+txt="\n".join(p.text for p in ps[661:862])
+for k in ["laudo","reprocess","prestador","descart","Qubit","qPCR","quantitativa","Kruskal","ANCOM","PICRUSt","Mantel","enumera","exat","core","90 amostras","razão","log2","log₂"]:
+    n=txt.count(k); print(f"{k:14s} {n}")
+
+----------------------------------------------------------------------------------------------------
+[ Célula 480 · python ]
+----------------------------------------------------------------------------------------------------
+
+ach=[
+("Métodos",703,"Grave","\"5 abelhas de cada caixa totalizando 20 abelhas de cada tratamento\"","3 abelhas por colônia em cada coleta; 9 por colônia, 36 por tratamento, 72 amostras (Matriz_integrada_metadados.csv)","Contradiz o delineamento e a Figura 1 nova. Corrigir para 3 abelhas por colônia em cada uma das três coletas."),
+("Resultados",800,"Grave","Neisseriaceae, Lactobacillaceae, Acetobacteraceae e Orbaceae com \"prevalência de 100% nas 90 amostras\"","Orbaceae: 98,9% geral; 98,6% no experimento principal (Core_microbioma.csv)","A própria Tabela 2 da tese traz 98,9. Trocar por \"três famílias com 100% e Orbaceae com 98,9%\"."),
+("Resultados",795,"Grave","\"82 vias metabólicas apresentaram redução significativa na dispersão (p < 0,05)\"","82 é a contagem sob correção de Benjamini-Hochberg (BH < 0,10); sem correção são 95 vias com p < 0,05 (PICRUSt2_vias_testes.csv)","O número está certo, o limiar não. Escrever \"82 vias após correção de Benjamini-Hochberg (BH < 0,10)\". Idem na legenda da Figura 9E e no parágrafo 850."),
+("Tabela 2",None,"Grave","Cabeçalho com oito colunas, três delas repetindo \"Abundância média (%)\"; valores deslocados (Neisseriaceae aparece com 100,0 na coluna de abundância)","Seis colunas: família, prevalência geral, abundância média, prevalência no experimental, no preliminar e no inicial (Core_microbioma.csv)","Erro de montagem da tabela. Refazer."),
+("Figura 11",812,"Grave","Legenda descreve só o painel d (\"distribuição dos valores do perfil bacteriano...\")","A imagem inserida tem quatro painéis: composição por tubo, Snodgrassella no reprocessamento contra o laudo, leituras retidas, e a razão log2","Legenda incompatível com a figura. Ou descrever os quatro painéis, ou inserir só o painel d."),
+("Figura 11",None,"Grave","Painéis b e c mostram a auditoria do processamento feito pelo prestador comercial","Nenhuma ocorrência de \"laudo\", \"reprocessamento\" ou equivalente no Capítulo II","A figura apresenta um resultado que o texto …[+3854 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 485 · python ]
+----------------------------------------------------------------------------------------------------
+
+H("2.6 Independência do sinal funcional",2)
+P("A discussão apresenta o perfil funcional predito como um padrão que acompanha o taxonômico, o que sugere ao leitor duas "
+  "linhas de evidência convergentes. O PICRUSt2 infere o conteúdo funcional a partir das próprias ASVs, de modo que a "
+  "correlação é estrutural e não uma confirmação independente — a correlação de Mantel entre as matrizes de distância "
+  "funcional e taxonômica é de 0,80, com p = 0,001. Recomenda-se acrescentar uma frase ao parágrafo: o sinal funcional "
+  "reflete o taxonômico por construção do método e deve ser lido como uma tradução dele em vocabulário metabólico, não "
+  "como evidência adicional. É uma ressalva curta que previne a objeção mais provável numa banca.",space=10)
+
+H("2.7 Seções de métodos sem resultado correspondente",2)
+P("A seção de PCR quantitativa descreve o protocolo e os testes de Kruskal-Wallis seguidos de Dunn, mas nenhum resultado de "
+  "qPCR aparece no capítulo. Do mesmo modo, o ANCOM-BC2 é listado entre as análises de abundância diferencial sem que seus "
+  "resultados sejam apresentados — apenas o DESeq2 aparece. Ou se incluem os resultados, ou se retiram as menções dos "
+  "métodos; descrever uma análise que não é reportada é o tipo de lacuna que uma banca costuma notar.",space=10)
+
+H("3. Avaliação da discussão")
+P("A discussão está sólida e, em vários pontos, mais cuidadosa do que o usual. Três virtudes merecem registro. "
+  "Primeira: a menor dispersão não é tratada como disbiose nem como benefício, e o texto afirma explicitamente que "
+  "estabilidade e resiliência são propriedades que não se deduzem da estrutura taxonômica. Segunda: a natureza "
+  "composicional dos dados é invocada corretamente ao interpretar a abundância diferencial, com a ressalva de que o aumento "
+  "relativo de um táxon não implica aumento absoluto. Terceira: as redes de coocorrência são apresentadas como padrões de "
+  "associação estatística e não como interações biológicas, com a ressal…[+1105 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 509 · python ]
+----------------------------------------------------------------------------------------------------
+
+for i in range(661,862):
+    s=ps[i].text
+    if any(k in s for k in ["PICRUSt","funcional","metabólic","vias"]) and len(s)>40:
+        print(f"[{i}] {s[:360]}\n")
+
+----------------------------------------------------------------------------------------------------
+[ Célula 511 · python ]
+----------------------------------------------------------------------------------------------------
+
+print(rs[rs.apply(lambda r:"Mantel" in " ".join(r.astype(str)),axis=1)].to_string(index=False))
+print()
+for q in D2(O+"Doc3_Integracao_Discussao.docx").paragraphs:
+    if "Mantel" in q.text or ("independente" in q.text and "funcional" in q.text):
+        print("[Doc3]",q.text[:620],"\n")
+
+----------------------------------------------------------------------------------------------------
+[ Célula 516 · python ]
+----------------------------------------------------------------------------------------------------
+
+HH("Onde a não-independência fica em aberto")
+HP("Dois pontos do capítulo tratam o resultado funcional como reforço do taxonômico. O mais explícito está na frase "
+   "final do parágrafo que discute as limitações da predição: “Embora a convergência entre os resultados taxonômicos "
+   "e funcionais observados neste estudo sugira que a exposição ao Sivanto® esteve associada a mudanças na "
+   "organização da comunidade bacteriana…”. A palavra convergência, aplicada a duas análises em que uma é calculada a "
+   "partir da outra, afirma mais do que os dados permitem — convergência entre medidas independentes é evidência; "
+   "entre uma medida e sua própria transformação, não é.",space=8)
+HP("O segundo ponto é a frase de abertura do parágrafo funcional, “O perfil funcional predito apresentou um padrão "
+   "semelhante ao observado na composição taxonômica”, que também aparece quase idêntica nos resultados. A "
+   "formulação é factualmente correta, mas apresenta a semelhança como achado, quando ela é a expectativa do método. "
+   "Um leitor atento pergunta se poderia ter sido diferente — e a resposta é que dificilmente poderia.",space=8)
+
+HH("O dado que falta e que resolve o problema")
+HP("A correlação de Mantel entre a matriz de distância funcional e a matriz de distância taxonômica foi calculada "
+   "nas análises e não consta do capítulo. Os valores são informativos em si:",space=6)
+HP("Contra UniFrac ponderado: rho de Spearman = 0,80; p = 0,001 em 999 permutações.",space=3,ind=1.0)
+HP("Contra Bray-Curtis em nível taxonômico: rho = 0,49; p = 0,001.",space=3,ind=1.0)
+HP("Contra UniFrac não ponderado: rho = 0,10; p = 0,404.",space=8,ind=1.0)
+HP("O terceiro valor é o que transforma a ressalva em resultado. O perfil funcional predito acompanha de perto a "
+   "métrica taxonômica ponderada pela abundância e não acompanha a métrica de presença e ausência — o que é "
+   "coerente com o restante do capítulo, onde o efeito também aparece na UniFrac ponderada (p = 0,043) e de…[+738 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 517 · python ]
+----------------------------------------------------------------------------------------------------
+
+HH("Pontos de alteração")
+
+HH("Ponto 1 — Métodos, “Análises Estatísticas”",2)
+HP("Localização: ao final da frase “A predição funcional utilizou PICRUSt2, com correção de Benjamini-Hochberg para "
+   "múltiplas comparações.”",space=6)
+HP("Acrescentar:",space=4,it=True)
+HP("A dependência entre os perfis funcional e taxonômico foi quantificada por teste de Mantel, com correlação de "
+   "Spearman entre as matrizes de distância e 999 permutações.",space=10,ind=1.0)
+
+HH("Ponto 2 — Resultados, parágrafo do perfil funcional",2)
+HP("Localização: ao final do parágrafo que começa em “O perfil funcional predito da microbiota apresentou padrão "
+   "semelhante ao observado para a composição taxonômica (Figura 9D)”, antes do parágrafo das vias individuais.",space=6)
+HP("Acrescentar:",space=4,it=True)
+HP("O teste de Mantel confirmou a dependência esperada entre as duas matrizes de distância: a distância funcional "
+   "predita correlacionou-se fortemente com a distância UniFrac ponderada (rho = 0,80; p = 0,001), de forma "
+   "intermediária com Bray-Curtis (rho = 0,49; p = 0,001) e não se correlacionou com a UniFrac não ponderada "
+   "(rho = 0,10; p = 0,404). O sinal funcional acompanha, portanto, a variação de abundância dos táxons, e não a sua "
+   "presença ou ausência.",space=10,ind=1.0)
+
+HH("Ponto 3 — Discussão, frase sobre convergência",2)
+HP("Localização: a frase que começa em “Embora a convergência entre os resultados taxonômicos e funcionais observados "
+   "neste estudo sugira que a exposição ao Sivanto®…”, no parágrafo seguinte ao do perfil funcional. Esta é a "
+   "alteração indispensável; as outras três são complementares.",space=6)
+HP("Substituir a abertura da frase por:",space=4,it=True)
+HP("Como as vias metabólicas são inferidas a partir das próprias sequências, o resultado funcional não constitui uma "
+   "linha de evidência independente da taxonômica, e sim uma tradução dela em vocabulário metabólico — dependência "
+   "confirmada pela correlação entre as matri…[+1586 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 518 · python ]
+----------------------------------------------------------------------------------------------------
+
+HH("Resumo")
+tb=h.add_table(rows=1,cols=3); tb.style="Table Grid"; tb.alignment=WD_TABLE_ALIGNMENT.CENTER
+for c,txt in zip(tb.rows[0].cells,["Ponto","Localização","Alteração"]):
+    c.text=""; r=c.paragraphs[0].add_run(txt); r.bold=True; r.font.size=Pt(9); r.font.name="Arial"
+rows=[("1","Métodos, após a frase sobre PICRUSt2","Acréscimo de uma frase descrevendo o teste de Mantel"),
+      ("2","Resultados, ao final do parágrafo do perfil funcional","Acréscimo dos três valores de Mantel"),
+      ("3","Discussão, frase sobre “convergência” — indispensável","Substituição da abertura da frase"),
+      ("4","Resumo e conclusão","Ajuste da construção aditiva no resumo; conclusão pode permanecer")]
+for a,b,c in rows:
+    row=tb.add_row().cells
+    for cel,txt in zip(row,[a,b,c]):
+        cel.text=""; r=cel.paragraphs[0].add_run(txt); r.font.size=Pt(9); r.font.name="Arial"
+        cel.paragraphs[0].paragraph_format.space_after=Pt(2)
+for w,col in zip([Cm(1.4),Cm(7.3),Cm(7.8)],tb.columns):
+    for cel in col.cells: cel.width=w
+HP("",space=6)
+HP("Se apenas uma alteração for feita, que seja a do Ponto 3: é a única frase do capítulo que afirma algo que os "
+   "dados não sustentam. Os Pontos 1 e 2 acrescentam um resultado que hoje existe nas análises e não aparece na "
+   "tese, e que é favorável ao argumento. O Ponto 4 é cosmético.",space=8)
+
+h.save("Sinal_funcional_onde_inserir.docx")
+v=Doc("Sinal_funcional_onde_inserir.docx")
+alltxt="\n".join(q.text for q in v.paragraphs)+"\n".join(c.text for tt in v.tables for r in tt.rows for c in r.cells)
+print("paragrafos:",len(v.paragraphs),"| tabelas:",len(v.tables))
+print("decimais com ponto:",re.findall(r"(?<![\w.])\d+\.\d+(?!\w)",alltxt))
+shutil.copy("Sinal_funcional_onde_inserir.docx",O+"Sinal_funcional_onde_inserir.docx")
+print("copiado OK")

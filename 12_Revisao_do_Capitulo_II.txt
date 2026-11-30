@@ -1,0 +1,525 @@
+====================================================================================================
+Conferência dos valores da tese contra os arquivos de resultados e revisão de redação
+====================================================================================================
+
+Tese: Efeitos do Sivanto na morfologia, caracteristicas bionomicas e na abundancia e
+composicao da microbiota intestinal de Tetragonisca angustula - Capitulo II
+Arquivo de reprodutibilidade: objetivo, parametros aplicados e codigo executado.
+
+====================================================================================================
+
+1. OBJETIVO
+
+Conferir cada valor numérico apresentado no Capítulo II da tese contra os arquivos de resultado que o originam,
+verificar a correspondência entre texto e figuras e avaliar a consistência da discussão com os dados.
+
+====================================================================================================
+
+2. PROCEDIMENTO E PARAMETROS APLICADOS
+
+Leitura programática do arquivo .docx da tese com python-docx, extração dos parágrafos com conteúdo numérico e
+comparação item a item contra os arquivos de resultado. As figuras embutidas foram extraídas e comparadas por
+soma de verificação com os arquivos em disco. Nenhum valor foi conferido de memória.
+
+Arquivos de resultado produzidos:
+
+  - Revisao_CapituloII_achados.csv
+
+====================================================================================================
+
+3. CODIGO EXECUTADO
+
+Reproduzido tal como executado, na ordem das celulas. Nenhuma edicao posterior foi feita.
+
+----------------------------------------------------------------------------------------------------
+[ Célula 145 · python ]
+----------------------------------------------------------------------------------------------------
+
+for f in ["Relatorio_Microbiota_Abelhas.docx","Material_Suplementar.docx"]:
+    d=Document(f)
+    heads=[p.text for p in d.paragraphs if p.style.name.startswith("Heading") and p.text.strip()]
+    print(f"\n{f}: {len(d.paragraphs)} paragrafos, {len(d.tables)} tabelas, {len(d.inline_shapes)} imagens")
+    print("  secoes:", " | ".join(heads[:8]))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 255 · python ]
+----------------------------------------------------------------------------------------------------
+
+ps=rd.paragraphs
+i60=[i for i,p in enumerate(ps) if p.text.startswith("A decomposição por gênero identifica")][0]
+for i in range(i60-3,i60+3):
+    print(i,"|",ps[i].style.name,"|",ps[i].text[:450]); print()
+
+----------------------------------------------------------------------------------------------------
+[ Célula 266 · python ]
+----------------------------------------------------------------------------------------------------
+
+anchor=rd.paragraphs[43]  # Definicao do core
+np2=ins_after(anchor,
+"Sementes e reprodutibilidade. Os testes de tratamento por enumeração exata não têm componente aleatório e dispensam semente. Nos demais procedimentos as sementes foram fixadas: 100 no DADA2, 123 nos PERMANOVA do colaborador, 3 nas permutações restritas de coleta, 11 na simulação de poder, 42 no ajuste das redes e 7 na permutação de rede.")
+full=np2.text; lab="Sementes e reprodutibilidade."
+for r in list(np2.runs): r._element.getparent().remove(r._element)
+r1=np2.add_run(lab); r1.bold=True; r1.font.size=Pt(11)
+r2=np2.add_run(full[len(lab):]); r2.font.size=Pt(11)
+
+rd.save(OUT+"Relatorio_Microbiota_Abelhas.docx"); rd.save("Relatorio_Microbiota_Abelhas.docx")
+chk=Document(OUT+"Relatorio_Microbiota_Abelhas.docx")
+ps=chk.paragraphs
+i13=[i for i,p in enumerate(ps) if p.text.strip()=="1.3. Análises estatísticas"][0]
+nxt=[j for j in range(i13+1,len(ps)) if ps[j].style.name.startswith("Heading")][0]
+print(f"1.3 = paragrafos {i13+1}..{nxt-1} ({nxt-1-i13} paragrafos, {sum(len(ps[k].text) for k in range(i13+1,nxt))} chars)")
+print("total paragrafos:",len(ps),"| tabelas:",len(chk.tables),"| imagens:",len(chk.inline_shapes))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 267 · python ]
+----------------------------------------------------------------------------------------------------
+
+a=host.artifacts(filename="Relatorio_Microbiota_Abelhas.docx", exact=True)
+for r in a["artifacts"]:
+    print(r["filename"], r["latest_version_id"], r["size_bytes"])
+    vd=Document(host.artifact_path(r["latest_version_id"]))
+    print("  imagens:",len(vd.inline_shapes),"| tabelas:",len(vd.tables),"| paragrafos:",len(vd.paragraphs))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 271 · python ]
+----------------------------------------------------------------------------------------------------
+
+p50=ad.paragraphs[50]
+t=p50.text.replace("o menor valor atingível com esse delineamento","o menor valor bilateral atingível com esse delineamento")
+assert t!=p50.text
+runs=[(r.text,r.bold,r.italic) for r in p50.runs]
+for r in list(p50.runs): r._element.getparent().remove(r._element)
+for seg in re.split("(Neisseriaceae|Lactobacillaceae)", t):
+    if not seg: continue
+    r=p50.add_run(seg); r.font.size=Pt(11); r.italic = seg in ("Neisseriaceae","Lactobacillaceae")
+p50.alignment=WD_ALIGN_PARAGRAPH.JUSTIFY
+
+p91=ad.paragraphs[91]
+t91=p91.text.replace("o menor p bilateral é 0,029","o menor p bilateral é 0,029 e o unilateral 0,014")
+assert t91!=p91.text
+for r in list(p91.runs): r._element.getparent().remove(r._element)
+r=p91.add_run(t91); r.font.size=Pt(11); p91.alignment=WD_ALIGN_PARAGRAPH.JUSTIFY
+
+ad.save(OUT+"Artigo_Microbiota_Jatai.docx"); ad.save("Artigo_Microbiota_Jatai.docx")
+print("artigo salvo | imagens:",len(ad.inline_shapes),"| tabelas:",len(ad.tables))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 282 · python ]
+----------------------------------------------------------------------------------------------------
+
+import hashlib, zipfile, glob
+disk={os.path.basename(f): hashlib.md5(open(f,'rb').read()).hexdigest() for f in sorted(glob.glob(OUT+"*.png"))}
+z=zipfile.ZipFile(OUT+"Artigo_Microbiota_Jatai.docx")
+emb={n: hashlib.md5(z.read(n)).hexdigest() for n in z.namelist() if n.startswith("word/media/")}
+rev={v:k for k,v in disk.items()}
+# ordem de aparicao no documento
+order=[]
+for sh in ad.inline_shapes:
+    rid=sh._inline.graphic.graphicData.pic.blipFill.blip.embed
+    part=ad.part.related_parts[rid]
+    order.append(rev.get(hashlib.md5(part.blob).hexdigest(),"?"))
+for k,(fn) in enumerate(order,1): print(f"Figura {k} (artigo)  <-  {fn}")
+
+----------------------------------------------------------------------------------------------------
+[ Célula 295 · python ]
+----------------------------------------------------------------------------------------------------
+
+import shutil
+shutil.copy("Fig2_rede_coocorrencia.png", OUT+"Fig2_rede_coocorrencia.png")
+newblob=open(OUT+"Fig2_rede_coocorrencia.png","rb").read()
+oldmd5="9f"  # placeholder
+ad=Document(OUT+"Artigo_Microbiota_Jatai.docx")
+rep=0
+for sh in ad.inline_shapes:
+    rid=sh._inline.graphic.graphicData.pic.blipFill.blip.embed
+    part=ad.part.related_parts[rid]
+    if hashlib.md5(part.blob).hexdigest()==disk["Fig2_rede_coocorrencia.png"]:
+        part._blob=newblob; rep+=1
+assert rep==1, rep
+ad.save(OUT+"Artigo_Microbiota_Jatai.docx")
+# confirmar
+z=zipfile.ZipFile(OUT+"Artigo_Microbiota_Jatai.docx")
+print("figura substituida no artigo:", any(hashlib.md5(z.read(n)).hexdigest()==hashlib.md5(newblob).hexdigest() for n in z.namelist() if n.startswith("word/media/")))
+print("imagens no artigo:",len(Document(OUT+"Artigo_Microbiota_Jatai.docx").inline_shapes))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 303 · python ]
+----------------------------------------------------------------------------------------------------
+
+shutil.copy("Fig1_homogeneizacao.png", OUT+"Fig1_homogeneizacao.png")
+nb1=open(OUT+"Fig1_homogeneizacao.png","rb").read()
+ad=Document(OUT+"Artigo_Microbiota_Jatai.docx")
+rep=0
+for sh in ad.inline_shapes:
+    rid=sh._inline.graphic.graphicData.pic.blipFill.blip.embed
+    part=ad.part.related_parts[rid]
+    if hashlib.md5(part.blob).hexdigest()==disk["Fig1_homogeneizacao.png"]:
+        part._blob=nb1; rep+=1
+assert rep==1, rep
+ad.save(OUT+"Artigo_Microbiota_Jatai.docx")
+# md5 atualizados de todas as figuras em disco
+disk={os.path.basename(f): hashlib.md5(open(f,'rb').read()).hexdigest() for f in sorted(glob.glob(OUT+"*.png"))}
+z=zipfile.ZipFile(OUT+"Artigo_Microbiota_Jatai.docx")
+embm={hashlib.md5(z.read(n)).hexdigest() for n in z.namelist() if n.startswith("word/media/")}
+print("todas as 6 figuras do artigo batem com o disco:", set(disk.values())<=embm, "| n imagens:",len(embm))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 387 · python ]
+----------------------------------------------------------------------------------------------------
+
+import hashlib
+for fn,esp in [("Doc1_Analises_Erick.docx",6),("Doc2_Analises_Julio.docx",5),("Doc3_Integracao_Discussao.docx",1)]:
+    d=Document(fn)
+    hs=[p.text for p in d.paragraphs if p.style.name.startswith("Heading")]
+    print(f"=== {fn} | imgs={len(d.inline_shapes)}/{esp} | tabelas={len(d.tables)} | caracteres={sum(len(p.text) for p in d.paragraphs)}")
+    print("   ", " | ".join(h[:38] for h in hs[:8]))
+    if len(hs)>8: print("   ", " | ".join(h[:38] for h in hs[8:]))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 401 · python ]
+----------------------------------------------------------------------------------------------------
+
+import shutil, hashlib
+from docx import Document
+OUTD="/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Analises_Julio/"
+d1=Document("Doc1_Analises_Erick.docx")
+disk={f: hashlib.md5(open(EP+f,'rb').read()).hexdigest() for f in os.listdir(EP)}
+rev={v:k for k,v in disk.items()}
+for i,sh in enumerate(d1.inline_shapes,1):
+    rid=sh._inline.graphic.graphicData.pic.blipFill.blip.embed
+    part=d1.part.related_parts[rid]
+    print(f"Figura {i} | {rev.get(hashlib.md5(part.blob).hexdigest(),'?')} | partname={part.partname}")
+
+----------------------------------------------------------------------------------------------------
+[ Célula 402 · python ]
+----------------------------------------------------------------------------------------------------
+
+newblob=open("Fig5_Alpha_diversity_cores_ajustadas.png","rb").read()
+tgt=[p for p in d1.part.package.parts if str(p.partname)=="/word/media/image1.png"][0]
+tgt._blob=newblob
+d1.save("Doc1_Analises_Erick.docx")
+chk=Document("Doc1_Analises_Erick.docx")
+h_new=hashlib.md5(newblob).hexdigest()
+for i,sh in enumerate(chk.inline_shapes,1):
+    rid=sh._inline.graphic.graphicData.pic.blipFill.blip.embed
+    b=chk.part.related_parts[rid].blob
+    hh=hashlib.md5(b).hexdigest()
+    print(f"Figura {i} | {'AJUSTADA' if hh==h_new else rev.get(hh,'?')}")
+
+----------------------------------------------------------------------------------------------------
+[ Célula 408 · python ]
+----------------------------------------------------------------------------------------------------
+
+import re
+from docx import Document
+T=host.artifact_path("75a98ea6-67e5-4c96-8d97-be30cb0fd453")
+t=Document(T)
+ps=t.paragraphs
+print("paragrafos:",len(ps),"| tabelas:",len(t.tables),"| imagens:",len(t.inline_shapes))
+hs=[(i,p.style.name,p.text.strip()) for i,p in enumerate(ps) if p.text.strip() and (p.style.name.startswith("Heading") or p.style.name.startswith("Título") or re.match(r"^(CAP[ÍI]TULO|\d+\.\d*\s|\d+\s+[A-ZÁÉÍÓÚÂÊÔÃÕÇ])", p.text.strip()))]
+for i,s,txt in hs[:90]: print(f"[{i:5d}] {s[:14]:14s} {txt[:84]}")
+
+----------------------------------------------------------------------------------------------------
+[ Célula 412 · python ]
+----------------------------------------------------------------------------------------------------
+
+from docx.shared import Pt
+st=t.styles["Normal"]
+print("Normal:",st.font.name,st.font.size.pt if st.font.size else None)
+pf=st.paragraph_format
+print("espaco:",pf.space_after, "| entrelinhas:",pf.line_spacing,"| alinhamento:",pf.alignment)
+sec=t.sections[0]
+print("pagina cm:",round(sec.page_width.cm,1),"x",round(sec.page_height.cm,1),
+      "| margens L/R/T/B:",[round(x.cm,2) for x in (sec.left_margin,sec.right_margin,sec.top_margin,sec.bottom_margin)])
+# amostra de formatacao de um paragrafo de corpo e de um subtitulo
+for i in [694,693,687]:
+    p=ps[i]; r=[x for x in p.runs if x.text.strip()]
+    print(f"[{i}] style={p.style.name} | align={p.paragraph_format.alignment} | ls={p.paragraph_format.line_spacing} | "
+          f"first={p.paragraph_format.first_line_indent} | fonte={r[0].font.name},{r[0].font.size.pt if r[0].font.size else None},bold={r[0].bold}")
+# numeracao de figuras no capitulo II
+print("\n--- figuras citadas no cap II ---")
+figs=sorted(set(int(m.group(1)) for i in range(661,873) for m in re.finditer(r"Figura\s+(\d+)", ps[i].text)))
+print("numeros presentes:",figs)
+print("\n--- lista de figuras (inicio) ---")
+for i in range(112,148):
+    if ps[i].text.strip(): print(f"[{i}] {ps[i].text.strip()[:96]}")
+
+----------------------------------------------------------------------------------------------------
+[ Célula 439 · python ]
+----------------------------------------------------------------------------------------------------
+
+import shutil
+OUTD="/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Analises_Julio/"
+shutil.copy("Delineamento_Experimental_CapII.docx", OUTD+"Delineamento_Experimental_CapII.docx")
+shutil.copy("Fig_delineamento.png", OUTD+"Fig_delineamento.png")
+print("copiado |", os.path.getsize(OUTD+"Delineamento_Experimental_CapII.docx")//1024,"KB")
+
+----------------------------------------------------------------------------------------------------
+[ Célula 443 · python ]
+----------------------------------------------------------------------------------------------------
+
+end=min(len(ps),900)
+for i in range(789,end):
+    s=ps[i].text.strip()
+    if s: print(f"[{i}] {s}\n")
+    if "REFER" in s.upper()[:20] or (s.startswith("CAPÍTULO") and i>800): break
+
+----------------------------------------------------------------------------------------------------
+[ Célula 461 · python ]
+----------------------------------------------------------------------------------------------------
+
+import hashlib
+TH="/home/bioinfo/Universal 2026/Tese - Fernanda em correção.docx"
+t=D2(TH)
+disk={}
+for base in [O,O+"erick_png/"]:
+    if os.path.isdir(base):
+        for f in os.listdir(base):
+            if f.lower().endswith(".png"):
+                disk[hashlib.md5(open(base+f,'rb').read()).hexdigest()]=f
+print("imagens na tese:",len(t.inline_shapes))
+for i,sh in enumerate(t.inline_shapes,1):
+    rid=sh._inline.graphic.graphicData.pic.blipFill.blip.embed
+    b=t.part.related_parts[rid].blob
+    h=hashlib.md5(b).hexdigest()
+    print(f"{i:2d} | {disk.get(h,'(não corresponde a arquivo nosso)'):45s} | {len(b)//1024:5d} KB")
+
+----------------------------------------------------------------------------------------------------
+[ Célula 464 · python ]
+----------------------------------------------------------------------------------------------------
+
+TH=host.artifact_path("75a98ea6-67e5-4c96-8d97-be30cb0fd453")
+t=D2(TH)
+disk={}
+for base in [O,O+"erick_png/"]:
+    if os.path.isdir(base):
+        for f in os.listdir(base):
+            if f.lower().endswith(".png"):
+                disk[hashlib.md5(open(base+f,'rb').read()).hexdigest()]=f
+print("imagens na tese:",len(t.inline_shapes))
+for i,sh in enumerate(t.inline_shapes,1):
+    rid=sh._inline.graphic.graphicData.pic.blipFill.blip.embed
+    b=t.part.related_parts[rid].blob
+    print(f"{i:2d} | {disk.get(hashlib.md5(b).hexdigest(),'—'):42s} | {len(b)//1024:5d} KB")
+
+----------------------------------------------------------------------------------------------------
+[ Célula 466 · python ]
+----------------------------------------------------------------------------------------------------
+
+os.makedirs("tese_imgs",exist_ok=True)
+blobs={}
+for i,sh in enumerate(t.inline_shapes,1):
+    rid=sh._inline.graphic.graphicData.pic.blipFill.blip.embed
+    blobs[i]=t.part.related_parts[rid].blob
+for k in [23,24,31,32,33,34]:
+    open(f"tese_imgs/img{k}.png","wb").write(blobs[k])
+# comparar com nossas figuras por similaridade de tamanho/aspecto
+from PIL import Image
+for k in [23,24,31,32,33,34]:
+    im=Image.open(f"tese_imgs/img{k}.png"); print(k,im.size)
+for f in sorted(os.listdir(O)):
+    if f.endswith(".png"): print(f, Image.open(O+f).size)
+
+----------------------------------------------------------------------------------------------------
+[ Célula 469 · python ]
+----------------------------------------------------------------------------------------------------
+
+import re
+cap=[]
+for i in range(702,len(ps)):
+    s=ps[i].text.strip()
+    if s.upper().startswith("REFER"): break
+    if re.search(r"\d",s) and len(s)>60 and not s.startswith("Figura") and not s.startswith("Tabela"):
+        cap.append((i,s))
+print("paragrafos com numeros:",len(cap))
+for i,s in cap[:14]: print(f"[{i}] {s[:430]}\n")
+
+----------------------------------------------------------------------------------------------------
+[ Célula 475 · python ]
+----------------------------------------------------------------------------------------------------
+
+for i in [814,858,793,800]: print(f"[{i}] {ps[i].text}\n")
+print("tabelas na tese:",len(t.tables))
+for ti,tb in enumerate(t.tables):
+    h=[c.text.strip()[:22] for c in tb.rows[0].cells]
+    if any("amília" in x or "reval" in x for x in h):
+        print(f"\n-- tabela {ti} --")
+        for r in tb.rows: print(" | ".join(c.text.strip()[:20] for c in r.cells))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 476 · python ]
+----------------------------------------------------------------------------------------------------
+
+tb=t.tables[3]
+print("linhas:",len(tb.rows),"| colunas:",len(tb.columns))
+for ri,r in enumerate(tb.rows[:3]):
+    print(f"r{ri}:",[c.text.strip() for c in r.cells])
+# legenda da tabela
+for j in range(-4,5):
+    pass
+idx=[i for i,p in enumerate(ps) if p.text.strip().startswith("Tabela 2")]
+for i in idx: print("\n",ps[i].text[:400])
+
+----------------------------------------------------------------------------------------------------
+[ Célula 479 · python ]
+----------------------------------------------------------------------------------------------------
+
+for i in [791,792,812,813,818,819]:
+    if i<len(ps) and ps[i].text.strip(): print(f"[{i}] {ps[i].text[:700]}\n")
+print("---- legenda Fig 9 completa ----")
+print(ps[791].text if ps[791].text.strip() else ps[792].text)
+
+----------------------------------------------------------------------------------------------------
+[ Célula 487 · python ]
+----------------------------------------------------------------------------------------------------
+
+H("5. Ordem de prioridade")
+P("Antes de tudo: o número de abelhas na seção de extração (1.1), a prevalência de Orbaceae (1.2), o limiar das 82 vias "
+  "(1.3) e a montagem da Tabela 2 (1.4). São quatro correções pontuais, de minutos cada, e todas são verificáveis por "
+  "quem ler a tese com atenção.",space=8)
+P("Em seguida, a decisão sobre a Figura 11 (1.5 e 1.6), que é a única que exige escolha editorial e pode implicar escrever "
+  "um parágrafo novo nos resultados.",space=8)
+P("Por fim, os ajustes de precisão da seção 2 e as duas frases sugeridas na discussão. Nenhum deles altera uma conclusão; "
+  "todos tornam o texto mais difícil de contestar.",space=8)
+P("Uma observação sobre numeração: a inserção da seção unificada de delineamento, entregue separadamente, e qualquer "
+  "alteração nas figuras implicam revisar a lista de figuras e as chamadas no texto. Como a tese numera por capítulo, "
+  "as alterações ficam contidas no Capítulo II.",space=10)
+
+import re
+d.save("Revisao_CapituloII_resultados_discussao.docx")
+v=Doc("Revisao_CapituloII_resultados_discussao.docx")
+alltxt="\n".join(q.text for q in v.paragraphs)+"\n".join(c.text for tt in v.tables for r in tt.rows for c in r.cells)
+print("paragrafos:",len(v.paragraphs),"| tabelas:",len(v.tables))
+print("decimais com ponto:",re.findall(r"(?<![\w.])\d+\.\d+(?!\w)",alltxt))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 488 · python ]
+----------------------------------------------------------------------------------------------------
+
+import shutil
+for f in ["Revisao_CapituloII_resultados_discussao.docx","Revisao_CapituloII_achados.csv"]:
+    shutil.copy(f,O+f); print(f,os.path.getsize(O+f)//1024,"KB")
+
+----------------------------------------------------------------------------------------------------
+[ Célula 495 · python ]
+----------------------------------------------------------------------------------------------------
+
+print(dl.paragraphs[2].text)
+print("\n--- tese, bloco de local ---")
+for i in range(686,700):
+    s=ps[i].text.strip()
+    if s and ("FEI" in s or "extração" in s or "Laborat" in s): print(f"[{i}] {s[:400]}\n")
+
+----------------------------------------------------------------------------------------------------
+[ Célula 497 · python ]
+----------------------------------------------------------------------------------------------------
+
+for k in ["40 dias","120 dias","coleta","Laboratório","Maringá","−80","-80","caixa","colônia","tratamento","Sivanto","pools de 10","in vitro","FEI"]:
+    print(f"{k:14s} {alltxt.count(k)}")
+shutil.copy("Extracao_de_DNA_CapII.docx",O+"Extracao_de_DNA_CapII.docx")
+print("\ncopiado:",os.path.getsize(O+"Extracao_de_DNA_CapII.docx")//1024,"KB")
+
+----------------------------------------------------------------------------------------------------
+[ Célula 498 · python ]
+----------------------------------------------------------------------------------------------------
+
+dg=pd.read_csv(O+"Dispersao_por_genero.csv")
+print(dg.to_string(index=False))
+print("\n--- ocorrencias no capitulo ---")
+for i in range(661,862):
+    s=ps[i].text
+    if any(k in s for k in ["desvio","desvio-padrão","dispersão dos táxons","Secundilactobacillus","razão"]) and len(s)>40:
+        print(f"[{i}] {s[:300]}\n")
+
+----------------------------------------------------------------------------------------------------
+[ Célula 508 · python ]
+----------------------------------------------------------------------------------------------------
+
+GH("5. Resumo dos pontos")
+tb=g.add_table(rows=1,cols=3); tb.style="Table Grid"; tb.alignment=WD_TABLE_ALIGNMENT.CENTER
+for c,txt in zip(tb.rows[0].cells,["Ponto","Localização","Natureza da alteração"]):
+    c.text=""; r=c.paragraphs[0].add_run(txt); r.bold=True; r.font.size=Pt(9); r.font.name="Arial"
+rows=[("1","Métodos, “Análises Estatísticas”, ao final do parágrafo sobre Bray-Curtis e homogeneização",
+       "Acréscimo de uma frase descrevendo o teste de dispersão por táxon, a hipótese unilateral e a correção aplicada"),
+      ("2","Resultados, parágrafo da Figura 9C","Substituição integral do parágrafo"),
+      ("2b","mesmo parágrafo","Correção da inversão entre táxons abundantes e pouco abundantes, resolvida pela substituição do Ponto 2"),
+      ("3","Legenda da Figura 9, painel C","Substituição da expressão “diferenças significativas (p ≤ 0,05)”"),
+      ("4","Discussão, parágrafo sobre a dispersão individual","Ajuste apenas da frase de abertura; o restante permanece")]
+for a,b,c in rows:
+    row=tb.add_row().cells
+    for cel,txt in zip(row,[a,b,c]):
+        cel.text=""; r=cel.paragraphs[0].add_run(txt); r.font.size=Pt(9); r.font.name="Arial"
+        cel.paragraphs[0].paragraph_format.space_after=Pt(2)
+for w,col in zip([Cm(1.4),Cm(7.3),Cm(7.8)],tb.columns):
+    for cel in col.cells: cel.width=w
+GP("",space=6)
+GP("A ordem de execução recomendada é 1, 2, 3, 4 — o acréscimo nos métodos primeiro, porque o parágrafo de resultados "
+   "faz referência à correção que ele descreve.",space=8)
+
+g.save("Dispersao_genero_onde_inserir.docx")
+v=Doc("Dispersao_genero_onde_inserir.docx")
+alltxt="\n".join(q.text for q in v.paragraphs)+"\n".join(c.text for tt in v.tables for r in tt.rows for c in r.cells)
+print("paragrafos:",len(v.paragraphs),"| tabelas:",len(v.tables))
+print("decimais com ponto:",re.findall(r"(?<![\w.])\d+\.\d+(?!\w)",alltxt))
+shutil.copy("Dispersao_genero_onde_inserir.docx",O+"Dispersao_genero_onde_inserir.docx")
+print("copiado OK")
+
+----------------------------------------------------------------------------------------------------
+[ Célula 509 · python ]
+----------------------------------------------------------------------------------------------------
+
+for i in range(661,862):
+    s=ps[i].text
+    if any(k in s for k in ["PICRUSt","funcional","metabólic","vias"]) and len(s)>40:
+        print(f"[{i}] {s[:360]}\n")
+
+----------------------------------------------------------------------------------------------------
+[ Célula 518 · python ]
+----------------------------------------------------------------------------------------------------
+
+HH("Resumo")
+tb=h.add_table(rows=1,cols=3); tb.style="Table Grid"; tb.alignment=WD_TABLE_ALIGNMENT.CENTER
+for c,txt in zip(tb.rows[0].cells,["Ponto","Localização","Alteração"]):
+    c.text=""; r=c.paragraphs[0].add_run(txt); r.bold=True; r.font.size=Pt(9); r.font.name="Arial"
+rows=[("1","Métodos, após a frase sobre PICRUSt2","Acréscimo de uma frase descrevendo o teste de Mantel"),
+      ("2","Resultados, ao final do parágrafo do perfil funcional","Acréscimo dos três valores de Mantel"),
+      ("3","Discussão, frase sobre “convergência” — indispensável","Substituição da abertura da frase"),
+      ("4","Resumo e conclusão","Ajuste da construção aditiva no resumo; conclusão pode permanecer")]
+for a,b,c in rows:
+    row=tb.add_row().cells
+    for cel,txt in zip(row,[a,b,c]):
+        cel.text=""; r=cel.paragraphs[0].add_run(txt); r.font.size=Pt(9); r.font.name="Arial"
+        cel.paragraphs[0].paragraph_format.space_after=Pt(2)
+for w,col in zip([Cm(1.4),Cm(7.3),Cm(7.8)],tb.columns):
+    for cel in col.cells: cel.width=w
+HP("",space=6)
+HP("Se apenas uma alteração for feita, que seja a do Ponto 3: é a única frase do capítulo que afirma algo que os "
+   "dados não sustentam. Os Pontos 1 e 2 acrescentam um resultado que hoje existe nas análises e não aparece na "
+   "tese, e que é favorável ao argumento. O Ponto 4 é cosmético.",space=8)
+
+h.save("Sinal_funcional_onde_inserir.docx")
+v=Doc("Sinal_funcional_onde_inserir.docx")
+alltxt="\n".join(q.text for q in v.paragraphs)+"\n".join(c.text for tt in v.tables for r in tt.rows for c in r.cells)
+print("paragrafos:",len(v.paragraphs),"| tabelas:",len(v.tables))
+print("decimais com ponto:",re.findall(r"(?<![\w.])\d+\.\d+(?!\w)",alltxt))
+shutil.copy("Sinal_funcional_onde_inserir.docx",O+"Sinal_funcional_onde_inserir.docx")
+print("copiado OK")
+
+----------------------------------------------------------------------------------------------------
+[ Célula 520 · python ]
+----------------------------------------------------------------------------------------------------
+
+for i in range(0,40):
+    s=ps[i].text.strip()
+    if s: print(f"[{i}] {s[:90]}")
+print("\n--- arquivos com 'prompt'/'anexo' ---")
+print([f for f in os.listdir(O) if any(k in f.lower() for k in ["prompt","anexo","suplement","apend"])])
+
+----------------------------------------------------------------------------------------------------
+[ Célula 521 · python ]
+----------------------------------------------------------------------------------------------------
+
+for i in range(40,180):
+    s=ps[i].text.strip().upper()
+    if s and len(s)<60 and any(k in s for k in ["AGRADEC","RESUMO","ABSTRACT","SUM","LISTA","BIOGRAF","APRESENT","DEDICAT","EPÍGRAF"]):
+        print(f"[{i}] {ps[i].text.strip()[:70]}")

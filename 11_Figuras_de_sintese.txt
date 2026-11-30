@@ -1,0 +1,373 @@
+====================================================================================================
+Figuras de composição que não pertencem a uma única análise
+====================================================================================================
+
+Tese: Efeitos do Sivanto na morfologia, caracteristicas bionomicas e na abundancia e
+composicao da microbiota intestinal de Tetragonisca angustula - Capitulo II
+Arquivo de reprodutibilidade: objetivo, parametros aplicados e codigo executado.
+
+====================================================================================================
+
+1. OBJETIVO
+
+Produzir a figura do delineamento experimental, representando os três conjuntos amostrais, os tratamentos, o número
+de unidades em cada etapa e o fluxo de processamento das amostras.
+
+====================================================================================================
+
+2. PROCEDIMENTO E PARAMETROS APLICADOS
+
+Figura vetorial desenhada em matplotlib, sem dados calculados: representa o delineamento declarado nos métodos.
+Os números nela impressos (número de colônias, de coletas, de abelhas e de amostras) foram conferidos contra
+Matriz_integrada_metadados.csv.
+
+Arquivos de resultado produzidos:
+
+  - Fig_delineamento.png
+
+====================================================================================================
+
+3. CODIGO EXECUTADO
+
+Reproduzido tal como executado, na ordem das celulas. Nenhuma edicao posterior foi feita.
+
+----------------------------------------------------------------------------------------------------
+[ Célula 312 · python ]
+----------------------------------------------------------------------------------------------------
+
+cd.add_page_break()
+H(cd,"Figura 6. Redes de coocorrência entre gêneros",1)
+addfig(cd,"Fig2_rede_coocorrencia.png")
+cap(cd,6,"Redes de coocorrência entre gêneros nas colônias tratadas e controle",[
+ ("a",[("Rede de coocorrência entre os treze gêneros mais prevalentes nas 36 amostras das colônias tratadas. O diâmetro de cada nó é proporcional à abundância média do gênero e a espessura da aresta à força da associação. Detecta-se uma única associação, entre ",False),("Bombilactobacillus",True),(" e ",False),("Snodgrassella",True),(". Todas as arestas desenhadas são positivas.",False)]),
+ ("b",[("A mesma rede para as 36 amostras das colônias-controle, com nós e escala idênticos ao painel a para permitir comparação direta. Detectam-se cinco associações, todas positivas, organizadas em torno de ",False),("Snodgrassella",True),(" e ",False),("Bombilactobacillus",True),(". A densidade da rede passa de 0,013 nas tratadas para 0,064 nas controle.",False)]),
+ ("c",[("Distribuição nula da diferença no número de arestas entre os dois grupos, obtida por enumeração das 25 atribuições de tratamento às colônias com rede estimável. A linha vertical marca a diferença observada de quatro arestas, que cai dentro da distribuição nula (p = 0,23). A diferença de densidade entre as redes, embora visualmente marcante, não sobrevive ao teste que respeita a colônia como unidade experimental.",False)]),
+],"integração dos três lotes em nível de gênero (72 amostras do experimento principal com atribuição de tratamento); redes estimadas e testadas nesta análise.","Fig2_rede_coocorrencia.png")
+
+P(cd,"Nota sobre a codificação de cores. Nos painéis a e b da Figura 6, as arestas são desenhadas em azul porque todas as associações detectadas são positivas em ambos os grupos, conforme registrado na tabela de arestas. A cor não distingue os grupos, que estão identificados pelos títulos dos painéis.",sz=9,italic=True,space=10)
+
+cd.save(OUT+"Compendio_Figuras.docx"); cd.save("Compendio_Figuras.docx")
+print(…[+77 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 313 · python ]
+----------------------------------------------------------------------------------------------------
+
+MAP=[(1,"Fig5_lote_basal.png","Fig01_caracterizacao_inicial_auditoria_laudo.png"),
+     (2,"Fig6_integracao.png","Fig02_core_microbiano_90_amostras.png"),
+     (3,"Fig4_lote_first.png","Fig03_ensaio_preliminar.png"),
+     (4,"Fig3_resultados_Erick.png","Fig04_experimento_principal_alfa_abundancia.png"),
+     (5,"Fig1_homogeneizacao.png","Fig05_homogeneizacao_funcional_poder.png"),
+     (6,"Fig2_rede_coocorrencia.png","Fig06_redes_coocorrencia.png")]
+titles={1:"Caracterização inicial e auditoria do laudo comercial",2:"Core microbiano e efeito do tratamento nas 90 amostras integradas",
+        3:"Ensaio preliminar: abelhas internas, campeiras e teste in vitro",4:"Experimento principal: diversidade alfa e abundância diferencial",
+        5:"Homogeneização, predição funcional e poder estatístico",6:"Redes de coocorrência entre gêneros"}
+lines=["Figuras do estudo de microbiota de Tetragonisca angustula exposta ao Sivanto","",
+       "Nome no arquivo | Nº da figura no artigo | Nome original em disco | Título",""]
+for n,orig,new in MAP:
+    lines.append(f"{new} | Figura {n} | {orig} | {titles[n]}")
+lines += ["","Todas as imagens em PNG, 300 dpi. As legendas completas painel por painel estao em Compendio_Figuras.docx.",
+          "Figuras 1 e 3: lotes sequenciados e processados nesta analise. Figura 2: integracao dos tres lotes.",
+          "Figuras 4, 5 e 6: experimento principal de 72 amostras do grupo colaborador, reprocessado e reanalisado aqui."]
+open("LEIA-ME_figuras.txt","w",encoding="utf-8").write("\n".join(lines))
+
+with zipfile.ZipFile("Figuras_PNG.zip","w",zipfile.ZIP_DEFLATED) as zf:
+    for n,orig,new in MAP: zf.write(OUT+orig, new)
+    zf.write("LEIA-ME_figuras.txt","LEIA-ME.txt")
+shutil.copy("Figuras_PNG.zip", OUT+"Figuras_PNG.zip")
+zz=zipfile.ZipFile("Figuras_PNG.zip")
+print("\n".join(f"{i.filename}  {i.file_size/1024:.0f} KB" for i in zz.infolist()))
+print("integridade:", zz.testzip() is None)
+
+----------------------------------------------------------------------------------------------------
+[ Célula 314 · python ]
+----------------------------------------------------------------------------------------------------
+
+c=Document(OUT+"Compendio_Figuras.docx")
+txt="\n".join(p.text for p in c.paragraphs)
+checks={"p = 0,043":True,"p = 0,23":True,"p = 0,029":True,"p = 0,031":True,"p = 0,153":True,
+        "0,097":True,"0,179":True,"8,75":True,"55,0%":True,"46,3%":True,"p = 0,08":False,"p=0,08":False}
+print("checagem de valores:")
+for k,want in checks.items():
+    got=k in txt
+    print(f"  {'ok ' if got==want else 'FALHA'} {k!r} presente={got} esperado={want}")
+print("\ncaracteres:",len(txt),"| headings:",sum(1 for p in c.paragraphs if p.style.name.startswith("Heading")))
+print("decimais com ponto fora de arquivos/versoes:", re.findall(r"(?<![\w.])\d+\.\d+(?![\w])", txt)[:8])
+
+----------------------------------------------------------------------------------------------------
+[ Célula 316 · python ]
+----------------------------------------------------------------------------------------------------
+
+sd=Document(OUT+"Material_Suplementar.docx")
+alvo=[i for i,p in enumerate(sd.paragraphs) if "material de figuras" in p.text.lower() or p.text.startswith("As figuras e as tabelas")]
+print("mencoes a figuras no suplementar:",alvo)
+# adicionar nota ao final
+P(sd,"",sz=6,space=2)
+H(sd,"S6. Compêndio de figuras",1)
+P(sd,"As seis figuras que sustentam o artigo, o relatório e este documento estão reunidas em Compendio_Figuras.docx, com legendas painel por painel e indicação da origem dos dados de cada uma. As imagens em formato .png a 300 dpi acompanham a entrega no arquivo Figuras_PNG.zip, renomeadas conforme a numeração das figuras do artigo — a ordem dos nomes originais em disco não coincide com essa numeração, e a correspondência está registrada no arquivo LEIA-ME.txt dentro do compactado.",sz=10,space=8)
+sd.save(OUT+"Material_Suplementar.docx"); sd.save("Material_Suplementar.docx")
+shutil.copy(OUT+"Artigo_Microbiota_Jatai.docx","Artigo_Microbiota_Jatai.docx")
+print("suplementar | paragrafos:",len(Document(OUT+"Material_Suplementar.docx").paragraphs))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 405 · python ]
+----------------------------------------------------------------------------------------------------
+
+for fn in ["Doc2_Analises_Julio.docx","Doc3_Integracao_Discussao.docx","Compendio_Figuras.docx","Artigo_Microbiota_Jatai.docx","Material_Suplementar.docx","Relatorio_Microbiota_Abelhas.docx"]:
+    pth=fn if os.path.exists(fn) else OUTD+fn
+    if not os.path.exists(pth): print(f"{fn}: ausente do workspace/entregas"); continue
+    dd=Document(pth)
+    hits=[q.text[:150] for q in dd.paragraphs if "salmão" in q.text or "azul-esverdead" in q.text or "convenção oposta" in q.text]
+    print(f"{fn}: {len(hits)} mencoes {hits if hits else ''}")
+
+----------------------------------------------------------------------------------------------------
+[ Célula 420 · python ]
+----------------------------------------------------------------------------------------------------
+
+import matplotlib as mpl, matplotlib.pyplot as plt
+from matplotlib.patches import FancyBboxPatch, Rectangle, FancyArrowPatch
+apply_figure_style(sizes=(9,8,7))
+mpl.rcParams["font.family"]="DejaVu Sans"
+
+SIV="#F8766D"; CTL="#00BFC4"; NEU="#9AA0A6"; INK="#222222"; LINE="#5F6368"
+W,H=16.0,20.6
+fig=plt.figure(figsize=(W/2.54,H/2.54))
+ax=fig.add_axes([0,0,1,1]); ax.set_xlim(0,W); ax.set_ylim(0,H); ax.axis("off")
+
+def box(x,y,w,h,fc="white",ec=LINE,lw=0.7,r=0.12,z=1,alpha=1):
+    p=FancyBboxPatch((x,y),w,h,boxstyle=f"round,pad=0,rounding_size={r}",
+                     fc=fc,ec=ec,lw=lw,zorder=z,alpha=alpha); ax.add_patch(p); return p
+def tx(x,y,s,sz=7,w="normal",ha="left",va="baseline",c=INK,it=False,z=5):
+    return ax.text(x,y,s,fontsize=sz,fontweight=w,ha=ha,va=va,color=c,
+                   style="italic" if it else "normal",zorder=z)
+def plet(x,y,s):
+    tx(x,y,s,sz=11,w="bold",va="center")
+
+# ---------------- faixa temporal ----------------
+y0=H-2.5
+box(0,y0,W,2.45,fc="#F4F6F8",ec="#D4D8DC",lw=0.6)
+tx(0.35,y0+2.02,"Período experimental em campo · dez/2024 – abr/2025 (120 dias)",sz=8,w="bold")
+tx(0.35,y0+1.68,"Fazenda Experimental de Iguatemi (FEI) · Maringá – PR · 23°25′ S, 51°57′ O · 550 m",sz=7,c="#444")
+xs=[1.6,5.0,8.4,11.8]
+ax.plot([xs[0],xs[-1]+1.6],[y0+1.05]*2,color=LINE,lw=1.0,zorder=2)
+for i,(xp,lab) in enumerate(zip(xs+[xs[-1]+1.6],["dia 0","dia 40","dia 80","dia 120"])):
+    if i>3: break
+    ax.plot([xp],[y0+1.05],"o",ms=5,mfc="white",mec=LINE,mew=1.0,zorder=3)
+    tx(xp,y0+0.72,lab,sz=7,ha="center",va="top")
+for xp,c in zip(xs[1:],["C1","C2","C3"]):
+    ax.annotate("",xy=(xp,y0+1.05),xytext=(xp,y0+1.62),
+                arrowprops=dict(arrowstyle="-|>",color=INK,lw=0.9,shrinkA=0,shrinkB=3),zorder=4)
+    tx(xp,y0+1.70,c,sz=7,w="bold",ha="center",va="baseline")
+tx(xs[0],y0+1.70,"início",sz=7,ha="center",va="baseline",c="#444")
+tx(0.35,y0+0.26,"Alimentação: 6 mL a cada 72 h, por via oral · três coletas a cada ~40 dias "
+                "(intervalo correspon…[+90 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 424 · python ]
+----------------------------------------------------------------------------------------------------
+
+box(0,0.05,W,1.42,fc="#F4F6F8",ec="#D4D8DC",lw=0.6)
+etapas=[("1","Coleta em campo","FEI – Maringá, PR\nabelhas internas e campeiras"),
+        ("2","Dissecção e extração de DNA","Lab. de Biotecnologia Microbiana – UEM\ndissecção asséptica · –80 °C"),
+        ("3","Metabarcoding do 16S rRNA","Dept. de Entomologia – Texas A&M University\nsequenciamento e análise de diversidade")]
+for i,(num,tit,sub) in enumerate(etapas):
+    cx=0.45+i*5.25
+    ax.add_patch(plt.Circle((cx+0.22,1.07),0.19,fc=INK,ec="none",zorder=4))
+    tx(cx+0.22,1.07,num,sz=7,w="bold",ha="center",va="center",c="white",z=5)
+    tx(cx+0.56,1.00,tit,sz=7.5,w="bold")
+    tx(cx+0.56,0.70,sub,sz=6.8,c="#444",va="top")
+    if i<2:
+        ax.annotate("",xy=(cx+5.05,1.00),xytext=(cx+4.80,1.00),
+                    arrowprops=dict(arrowstyle="-|>",color=LINE,lw=0.9),zorder=4)
+
+lg=[("Controle / xarope",CTL),("Sivanto®",SIV),("Sem suplementação",NEU)]
+for i,(lab,c) in enumerate(lg):
+    xx=5.2+i*3.5
+    ax.plot([xx],[H-0.28],"o",ms=4.5,mfc=c,mec="white",mew=0.5,zorder=6,clip_on=False)
+    tx(xx+0.22,H-0.28,lab,sz=7,va="center")
+tx(0.30,H-0.28,"Tratamentos:",sz=7,w="bold",va="center")
+
+fig.savefig("Fig_delineamento.png",dpi=400,facecolor="white")
+print("salvo |",fig.get_size_inches()*2.54)
+
+----------------------------------------------------------------------------------------------------
+[ Célula 425 · python ]
+----------------------------------------------------------------------------------------------------
+
+W,H=16.0,21.4
+fig=plt.figure(figsize=(W/2.54,H/2.54))
+ax=fig.add_axes([0,0,1,1]); ax.set_xlim(0,W); ax.set_ylim(0,H); ax.axis("off")
+
+def box(x,y,w,h,fc="white",ec=LINE,lw=0.7,r=0.12,z=1):
+    ax.add_patch(FancyBboxPatch((x,y),w,h,boxstyle=f"round,pad=0,rounding_size={r}",
+                 fc=fc,ec=ec,lw=lw,zorder=z))
+def tx(x,y,s,sz=7,w="normal",ha="left",va="baseline",c=INK,z=5):
+    return ax.text(x,y,s,fontsize=sz,fontweight=w,ha=ha,va=va,color=c,zorder=z)
+def plet(x,y,s): tx(x,y,s,sz=11,w="bold",va="center")
+def beeicons(xc,y,n,c,ms=3.0,gap=0.26):
+    ax.plot([xc-(n-1)*gap/2+i*gap for i in range(n)],[y]*n,"o",ms=ms,mfc=c,mec="white",
+            mew=0.4,ls="none",zorder=4)
+
+# ---- legenda (faixa propria no topo) ----
+yl=H-0.62
+tx(0.30,yl,"Tratamentos:",sz=7.5,w="bold",va="center")
+for i,(lab,c) in enumerate([("controle / xarope de sacarose",CTL),("Sivanto®",SIV),
+                            ("sem suplementação",NEU)]):
+    xx=2.60+i*4.45
+    ax.plot([xx],[yl],"o",ms=4.5,mfc=c,mec="white",mew=0.5,zorder=6,clip_on=False)
+    tx(xx+0.24,yl,lab,sz=7,va="center")
+
+# ---- faixa temporal ----
+y0=H-3.45
+box(0,y0,W,2.55,fc="#F4F6F8",ec="#D4D8DC",lw=0.6)
+tx(0.35,y0+2.12,"Período experimental em campo · dez/2024 – abr/2025 (120 dias)",sz=8.5,w="bold")
+tx(0.35,y0+1.78,"Fazenda Experimental de Iguatemi (FEI) · Maringá – PR · 23°25′ S, 51°57′ O · 550 m",sz=7,c="#444")
+xs=[1.6,5.8,10.0,14.2]
+ax.plot([xs[0],xs[-1]],[y0+0.95]*2,color=LINE,lw=1.0,zorder=2)
+for xp,lab in zip(xs,["dia 0","dia 40","dia 80","dia 120"]):
+    ax.plot([xp],[y0+0.95],"o",ms=5,mfc="white",mec=LINE,mew=1.0,zorder=3)
+    tx(xp,y0+0.66,lab,sz=7,ha="center",va="top")
+for xp,c in zip(xs[1:],["C1","C2","C3"]):
+    ax.annotate("",xy=(xp,y0+0.95),xytext=(xp,y0+1.42),
+                arrowprops=dict(arrowstyle="-|>",color=INK,lw=0.9,shrinkA=0,shrinkB=3),zorder=4)
+    tx(xp,y0+1.48,c,sz=7,w="bold",ha="center")
+tx(xs[0],y0+1.48,"início",sz=7,ha="center",c="#444")
+tx(0.35,y0+0.20,"Alimentação por via oral: 6 mL a ca…[+120 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 428 · python ]
+----------------------------------------------------------------------------------------------------
+
+for t in list(ax.texts):
+    s=t.get_text()
+    if s=="2 pools" and t.get_position()[1]<14.6:
+        t.set_position((t.get_position()[0], 15.02)); t.set_va("bottom")
+    elif s.startswith("3 abelhas por colônia"):
+        t.set_position((t.get_position()[0], yc+0.98))
+    elif s.startswith("Dept. de Entomologia"):
+        t.set_text("Dept. de Entomologia – Texas A&M Univ.\nsequenciamento e diversidade")
+for a in list(ax.patches):
+    pass
+# reposicionar as setas do rodape (recriadas abaixo apos remover as antigas)
+for an in [c for c in ax.get_children() if isinstance(c,FancyArrowPatch)]:
+    xy=an.get_path().vertices
+    if xy[:,1].max()<1.3: an.remove()
+for i in range(2):
+    cx=0.40+i*5.30
+    ax.annotate("",xy=(cx+5.08,0.98),xytext=(cx+4.86,0.98),
+                arrowprops=dict(arrowstyle="-|>",color=LINE,lw=0.9),zorder=4)
+fig.savefig("Fig_delineamento.png",dpi=400,facecolor="white")
+
+r=fig.canvas.get_renderer()
+tb=[(t.get_text()[:30],t.get_window_extent(r)) for t in fig.findobj(mpl.text.Text)
+    if t.get_text().strip() and t.get_visible()]
+ov=[(a[0],b[0]) for i,a in enumerate(tb) for b in tb[i+1:] if a[1].overlaps(b[1])]
+print("sobreposicoes de texto:",len(ov))
+for a,b in ov[:6]: print("  ",a,"<->",b)
+print("fora da moldura:",[a for a,bb in tb if not fig.bbox.contains(bb.x0,bb.y0) or not fig.bbox.contains(bb.x1,bb.y1)])
+
+----------------------------------------------------------------------------------------------------
+[ Célula 429 · python ]
+----------------------------------------------------------------------------------------------------
+
+def build():
+    W,H=16.0,21.4
+    fig=plt.figure(figsize=(W/2.54,H/2.54))
+    ax=fig.add_axes([0,0,1,1]); ax.set_xlim(0,W); ax.set_ylim(0,H); ax.axis("off")
+    def box(x,y,w,h,fc="white",ec=LINE,lw=0.7,r=0.12,z=1):
+        ax.add_patch(FancyBboxPatch((x,y),w,h,boxstyle=f"round,pad=0,rounding_size={r}",fc=fc,ec=ec,lw=lw,zorder=z))
+    def tx(x,y,s,sz=7,w="normal",ha="left",va="baseline",c=INK,z=5):
+        ax.text(x,y,s,fontsize=sz,fontweight=w,ha=ha,va=va,color=c,zorder=z)
+    def bees(xc,y,n,c,ms=3.0,gap=0.26):
+        ax.plot([xc-(n-1)*gap/2+i*gap for i in range(n)],[y]*n,"o",ms=ms,mfc=c,mec="white",mew=0.4,ls="none",zorder=4)
+
+    yl=H-0.62
+    tx(0.30,yl,"Tratamentos:",sz=7.5,w="bold",va="center")
+    for i,(lab,c) in enumerate([("controle / xarope de sacarose",CTL),("Sivanto®",SIV),("sem suplementação",NEU)]):
+        xx=2.60+i*4.45
+        ax.plot([xx],[yl],"o",ms=4.5,mfc=c,mec="white",mew=0.5,zorder=6,clip_on=False)
+        tx(xx+0.24,yl,lab,sz=7,va="center")
+
+    y0=H-3.45
+    box(0,y0,W,2.55,fc="#F4F6F8",ec="#D4D8DC",lw=0.6)
+    tx(0.35,y0+2.12,"Período experimental em campo · dez/2024 – abr/2025 (120 dias)",sz=8.5,w="bold")
+    tx(0.35,y0+1.78,"Fazenda Experimental de Iguatemi (FEI) · Maringá – PR · 23°25′ S, 51°57′ O · 550 m",sz=7,c="#444")
+    xs=[1.6,5.8,10.0,14.2]
+    ax.plot([xs[0],xs[-1]],[y0+0.95]*2,color=LINE,lw=1.0,zorder=2)
+    for xp,lab in zip(xs,["dia 0","dia 40","dia 80","dia 120"]):
+        ax.plot([xp],[y0+0.95],"o",ms=5,mfc="white",mec=LINE,mew=1.0,zorder=3)
+        tx(xp,y0+0.66,lab,sz=7,ha="center",va="top")
+    for xp,c in zip(xs[1:],["C1","C2","C3"]):
+        ax.annotate("",xy=(xp,y0+0.95),xytext=(xp,y0+1.42),
+                    arrowprops=dict(arrowstyle="-|>",color=INK,lw=0.9,shrinkA=0,shrinkB=3),zorder=4)
+        tx(xp,y0+1.48,c,sz=7,w="bold",ha="center")
+    tx(xs[0],y0+1.48,"início",sz=7,ha="center",c="#444")
+    tx(0.35,y0+0.20,"Alimentação por via oral: 6 mL a cada 72 h · três coletas a cada ~40 dias, intervalo de um ciclo de…[+117 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 433 · python ]
+----------------------------------------------------------------------------------------------------
+
+for t in fig.findobj(mpl.text.Text):
+    s=t.get_text()
+    if s.startswith("3 abelhas por colônia"):
+        t.set_text("3 abelhas por colônia em cada coleta · 36 por tratamento"); t.set_fontsize(6.2)
+    elif s=="Dissecção e extração de DNA":
+        t.set_text("Dissecção e extração"); 
+    elif s.startswith("Metabarcoding do 16S"):
+        t.set_text("Metabarcoding do 16S rRNA")
+fig.savefig("Fig_delineamento.png",dpi=400,facecolor="white")
+r=fig.canvas.get_renderer()
+chk=[]
+for t in fig.findobj(mpl.text.Text):
+    s=t.get_text()
+    if s.startswith("3 abelhas") or s.startswith("Dissecção"):
+        x0,x1,_,_=bb_cm(t); chk.append((s[:22],round(x0,2),round(x1,2)))
+print(chk)
+tb=[(t.get_text()[:30],t.get_window_extent(r)) for t in fig.findobj(mpl.text.Text) if t.get_text().strip() and t.get_visible()]
+print("sobreposicoes:",sum(1 for i,a in enumerate(tb) for b in tb[i+1:] if a[1].overlaps(b[1])))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 438 · python ]
+----------------------------------------------------------------------------------------------------
+
+PA("Coleta e processamento das amostras",bold=True,space=6)
+PA("Ao final de cada período experimental foram coletadas abelhas nutrizes, do interior do ninho, e abelhas "
+   "forrageadoras. O material foi transportado ao Laboratório de Biotecnologia Microbiana da Universidade Estadual de "
+   "Maringá, onde os intestinos foram dissecados em condições estéreis e armazenados a −80 °C até a extração do DNA "
+   "genômico e as etapas subsequentes.",space=12)
+
+# --- Tabela 1 ---
+PR([("Tabela 1",False,True),(" – Descrição dos conjuntos amostrais analisados.",False,False)],sz=10,space=6)
+cab=["Conjunto","Estrutura","n","Região do 16S","Finalidade"]
+linhas=[["Caracterização inicial","4 caixas\n(2 localidades)","4 pools de 10 abelhas","V3–V4 (341F/806R)",
+         "Perfil de referência anterior aos tratamentos"],
+        ["Ensaio preliminar","8 ninhos × 2 tratamentos × 3 coletas\n+ 2 in vitro","14 amostras","V4 (515F/806R)",
+         "Contraste entre abelhas internas e campeiras"],
+        ["Experimento principal","8 colônias × 3 coletas × 3 abelhas","72 amostras","V4 (515F/806R)",
+         "Sivanto® contra xarope-controle"]]
+tb=d.add_table(rows=1,cols=5); tb.style="Table Grid"
+for c,h in zip(tb.rows[0].cells,cab):
+    c.text=""; rr=c.paragraphs[0].add_run(h); rr.bold=True; rr.font.size=Pt(10); rr.font.name="Arial"
+    c.paragraphs[0].paragraph_format.line_spacing=1.0; c.paragraphs[0].paragraph_format.space_after=Pt(0)
+for ln in linhas:
+    cells=tb.add_row().cells
+    for c,v in zip(cells,ln):
+        c.text=""; rr=c.paragraphs[0].add_run(v); rr.font.size=Pt(10); rr.font.name="Arial"
+        c.paragraphs[0].paragraph_format.line_spacing=1.0; c.paragraphs[0].paragraph_format.space_after=Pt(0)
+PA(space=12)
+
+# --- Figura 1 ---
+p=d.add_paragraph(); p.alignment=WD_ALIGN_PARAGRAPH.CENTER; p.paragraph_format.space_after=Pt(6)
+p.add_run().add_picture("Fig_delineamento.png", width=Cm(16.0))
+PR([("Figura 1",False,True),(" – Delineamento experimental do estudo da microbiota intestinal …[+1410 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 439 · python ]
+----------------------------------------------------------------------------------------------------
+
+import shutil
+OUTD="/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Analises_Julio/"
+shutil.copy("Delineamento_Experimental_CapII.docx", OUTD+"Delineamento_Experimental_CapII.docx")
+shutil.copy("Fig_delineamento.png", OUTD+"Fig_delineamento.png")
+print("copiado |", os.path.getsize(OUTD+"Delineamento_Experimental_CapII.docx")//1024,"KB")

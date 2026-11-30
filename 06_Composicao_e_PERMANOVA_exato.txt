@@ -1,0 +1,772 @@
+====================================================================================================
+Efeito do tratamento sobre a composição — PERMANOVA por enumeração exata e testes por família
+====================================================================================================
+
+Tese: Efeitos do Sivanto na morfologia, caracteristicas bionomicas e na abundancia e
+composicao da microbiota intestinal de Tetragonisca angustula - Capitulo II
+Arquivo de reprodutibilidade: objetivo, parametros aplicados e codigo executado.
+
+====================================================================================================
+
+1. OBJETIVO
+
+Quantificar o efeito da exposição crônica ao Sivanto® sobre a composição da microbiota, com teste estatístico
+apropriado ao número de colônias do delineamento, e decompor a variação observada entre as escalas de abelha,
+colônia e tratamento.
+
+====================================================================================================
+
+2. PROCEDIMENTO E PARAMETROS APLICADOS
+
+Com oito colônias em dois grupos de quatro, o espaço de atribuições tem exatamente 70 elementos (combinações de
+4 em 8, divididas por 2 por simetria). Todos os testes de efeito de tratamento foram conduzidos por enumeração
+completa desse espaço, implementada com itertools.combinations, e não por amostragem de permutações. O valor de
+p é a proporção de atribuições cujo contraste iguala ou excede o observado. O procedimento dispensa semente
+aleatória e é reprodutível bit a bit. Consequência a registrar: o menor valor de p atingível em teste unilateral
+é 1/70 = 0,014.
+
+Arquivos de resultado produzidos:
+
+  - PERMANOVA_exato.csv
+  - Tratamento_familias_exato.csv
+  - Escalas_de_variacao.csv
+  - genus_counts_72.csv
+  - meta_72.csv
+
+====================================================================================================
+
+3. CODIGO EXECUTADO
+
+Reproduzido tal como executado, na ordem das celulas. Nenhuma edicao posterior foi feita.
+
+----------------------------------------------------------------------------------------------------
+[ Célula 22 · python ]
+----------------------------------------------------------------------------------------------------
+
+import os, itertools
+OUT="/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Analises_Julio"
+os.makedirs(OUT,exist_ok=True)
+
+colonies=sorted(m24.Colony.unique())
+tr_map=m24.drop_duplicates("Colony").set_index("Colony").Treatment
+siv=sorted(tr_map[tr_map=="Sivanto"].index)
+print("colonies:",colonies,"\nSivanto:",siv)
+assign=[set(c) for c in itertools.combinations(colonies,4)]
+print("possible 4v4 assignments:",len(assign),"-> minimum attainable p =",round(1/len(assign),4))
+
+def F_treatment(G,md,term="Treatment"):
+    n=G.shape[0]; tot=np.trace(G); one=np.ones((n,1))
+    A=dmat(md.Treatment); B=dmat(md.Collection)
+    AB=np.column_stack([a*b for a in A.T for b in B.T])
+    ss=ss_terms(G,[one,A,B,AB]); dfs=[1,1,2,2]
+    res=tot-sum(ss[1:]); rdf=n-1-sum(dfs[1:])
+    i={"Treatment":1,"Collection":2,"Interaction":3}[term]
+    return (ss[i]/dfs[i])/(res/rdf), ss[i]/tot
+
+exact={}
+for name,dm in [("Bray-Curtis",bray),("weighted UniFrac",wu),("unweighted UniFrac",uu)]:
+    G=gower(dm)
+    obsF,obsR2=F_treatment(G,m24)
+    Fs=[]
+    for a in assign:
+        md=m24.copy()
+        md["Treatment"]=["Sivanto" if c in a else "syrup" for c in md.Colony]
+        Fs.append(F_treatment(G,md)[0])
+    Fs=np.array(Fs); p=(Fs>=obsF-1e-12).sum()/len(Fs)
+    exact[name]=(obsR2,obsF,p,(Fs>=obsF-1e-12).sum())
+    print(f"{name:20s} R2={obsR2:.4f} F={obsF:.3f}  exact p={p:.4f}  ({(Fs>=obsF-1e-12).sum()}/{len(Fs)} assignments >= observed)")
+
+----------------------------------------------------------------------------------------------------
+[ Célula 24 · python ]
+----------------------------------------------------------------------------------------------------
+
+import os, itertools
+OUT="out_julio"; os.makedirs(OUT,exist_ok=True)
+
+colonies=sorted(m24.Colony.unique())
+tr_map=m24.drop_duplicates("Colony").set_index("Colony").Treatment
+siv=sorted(tr_map[tr_map=="Sivanto"].index)
+print("colonies:",colonies,"| Sivanto:",siv)
+assign=[set(c) for c in itertools.combinations(colonies,4)]
+print("possible 4v4 assignments:",len(assign),"-> min attainable p =",round(1/len(assign),4))
+
+def F_term(G,md,term="Treatment"):
+    n=G.shape[0]; tot=np.trace(G); one=np.ones((n,1))
+    A=dmat(md.Treatment); B=dmat(md.Collection)
+    AB=np.column_stack([a*b for a in A.T for b in B.T])
+    ss=ss_terms(G,[one,A,B,AB]); dfs=[1,1,2,2]
+    res=tot-sum(ss[1:]); rdf=n-1-sum(dfs[1:])
+    i={"Treatment":1,"Collection":2,"Interaction":3}[term]
+    return (ss[i]/dfs[i])/(res/rdf), ss[i]/tot
+
+exact={}
+for name,dm in [("Bray-Curtis",bray),("weighted UniFrac",wu),("unweighted UniFrac",uu)]:
+    G=gower(dm); obsF,obsR2=F_term(G,m24)
+    Fs=np.array([F_term(G,m24.assign(Treatment=["Sivanto" if c in a else "syrup" for c in m24.Colony]))[0] for a in assign])
+    k=int((Fs>=obsF-1e-12).sum()); p=k/len(Fs)
+    exact[name]=dict(R2=obsR2,F=obsF,p_exact=p,k=k,n_assign=len(Fs))
+    print(f"{name:20s} R2={obsR2:.4f} F={obsF:.3f}  exact p={p:.4f}  ({k}/{len(Fs)})")
+
+----------------------------------------------------------------------------------------------------
+[ Célula 43 · python ]
+----------------------------------------------------------------------------------------------------
+
+import numpy as np, pandas as pd, itertools, os
+from skbio import TreeNode
+from skbio.diversity import beta_diversity as bd
+from scipy import stats as st
+
+BASE="/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/"
+DOC=BASE+"Stingless_bee_project_documents/"
+OUT="/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Analises_Julio/"
+
+ft=pd.read_csv(DOC+"25151Mot_N26059_Brazil/dada2_output_exported/feature-table_w_tax.txt",sep="\t",skiprows=1)
+tax=ft["taxonomy"]; ft=ft.set_index(ft.columns[0]).drop(columns=["taxonomy"])
+sm=pd.read_csv(BASE+"sample_map.txt",sep="\t").set_index("SampleID")
+tree=TreeNode.read(DOC+"25151Mot_N26059_Brazil_diversity_analysis/tree.nwk")
+
+def lvl(l,p):
+    for x in l:
+        if x.startswith(p): return x[3:]
+    return None
+gl=tax.str.split(";").apply(lambda l:[x.strip() for x in l])
+genus=gl.apply(lambda l: lvl(l,"g__") or ("f_"+(lvl(l,"f__") or "")) or "unclassified")
+genus.index=ft.index
+
+rel=ft.div(ft.sum(axis=0),axis=1)
+meta=sm.loc[rel.columns]
+grp=(meta.Colony.astype(str)+"_"+meta.Collection.astype(str)).values
+agg=rel.T.groupby(grp).mean().T
+m24=meta.assign(g=grp).drop_duplicates("g").set_index("g").loc[agg.columns]
+m24["Treatment"]=m24["Treatment"].astype(str)
+asvs=list(agg.index); ids=list(agg.columns)
+X=agg.T.values; Xi=np.round(X*1e6).astype(int)
+bray=bd("braycurtis",X,ids=ids)
+wu=bd("weighted_unifrac",Xi,ids=ids,taxa=asvs,tree=tree,normalized=True)
+uu=bd("unweighted_unifrac",Xi,ids=ids,taxa=asvs,tree=tree)
+gen=rel.groupby(genus.values).sum()
+gm=gen.T.groupby(grp).mean().join(m24[["Treatment","Collection","Colony"]])
+
+colonies=sorted(m24.Colony.unique())
+tr_map=m24.drop_duplicates("Colony").set_index("Colony").Treatment
+siv=sorted(tr_map[tr_map=="Sivanto"].index)
+assign=[set(c) for c in itertools.combinations(colonies,4)]
+print("rebuilt:",ft.shape,"| 24-agg:",agg.shape,"| Sivanto:",siv,"| assignments:",len(assign))
+print("wu max:",round(wu.data.max(),4),"| bray max:",round(bray.data.max(),4))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 44 · python ]
+----------------------------------------------------------------------------------------------------
+
+import numpy as np, pandas as pd, itertools, os
+from skbio import TreeNode
+from skbio.diversity import beta_diversity as bd
+from scipy import stats as st
+
+BASE="/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/"
+DOC=BASE+"Stingless_bee_project_documents/"
+OUT="/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Analises_Julio/"
+
+ft=pd.read_csv(DOC+"25151Mot_N26059_Brazil/dada2_output_exported/feature-table_w_tax.txt",sep="\t",skiprows=1)
+tax=ft["taxonomy"]; ft=ft.set_index(ft.columns[0]).drop(columns=["taxonomy"])
+sm=pd.read_csv(BASE+"sample_map.txt",sep="\t").set_index("SampleID")
+tree=TreeNode.read(DOC+"25151Mot_N26059_Brazil_diversity_analysis/tree.nwk")
+
+def lvl(l,p):
+    for x in l:
+        if x.startswith(p): return x[3:]
+    return None
+gl=tax.str.split(";").apply(lambda l:[x.strip() for x in l])
+genus=gl.apply(lambda l: lvl(l,"g__") or ("f_"+(lvl(l,"f__") or "")) or "unclassified")
+genus.index=ft.index
+
+rel=ft.div(ft.sum(axis=0),axis=1)
+meta=sm.loc[rel.columns]
+grp=(meta.Colony.astype(str)+"_"+meta.Collection.astype(str)).values
+agg=rel.T.groupby(grp).mean().T
+m24=meta.assign(g=grp).drop_duplicates("g").set_index("g").loc[agg.columns]
+m24["Treatment"]=m24["Treatment"].astype(str)
+asvs=list(agg.index); ids=list(agg.columns)
+X=agg.T.values; Xi=np.round(X*1e6).astype(int)
+bray=bd("braycurtis",X,ids=ids)
+wu=bd("weighted_unifrac",Xi,ids=ids,taxa=asvs,tree=tree,normalized=True)
+uu=bd("unweighted_unifrac",Xi,ids=ids,taxa=asvs,tree=tree)
+gen=rel.groupby(genus.values).sum()
+gm=gen.T.groupby(grp).mean().join(m24[["Treatment","Collection","Colony"]])
+
+colonies=sorted(m24.Colony.unique())
+tr_map=m24.drop_duplicates("Colony").set_index("Colony").Treatment
+siv=sorted(tr_map[tr_map=="Sivanto"].index)
+assign=[set(c) for c in itertools.combinations(colonies,4)]
+print("rebuilt:",ft.shape,"| agg:",agg.shape,"| Sivanto:",siv,"| assignments:",len(assign))
+print("wu max:",round(wu.data.max(),4),"| bray max:",round(bray.data.max(),4))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 56 · python ]
+----------------------------------------------------------------------------------------------------
+
+os.makedirs("handoff",exist_ok=True)
+# genus-level COUNTS per bee (72 samples) - SpiecEasi needs counts, not proportions
+gcount=ft.groupby(genus.values).sum().T          # 72 x genera
+keep=gcount.columns[( (gcount>0).mean(0)>=0.5 ) & (gcount.sum(0)/gcount.values.sum()>=0.001)]
+gk=gcount[keep]
+gk.to_csv("handoff/genus_counts_72.csv")
+meta72=sm.loc[gk.index]; meta72.to_csv("handoff/meta_72.csv")
+print("genera kept:",len(keep),"of",gcount.shape[1])
+print("samples:",gk.shape[0],"| depth min/median:",int(gk.sum(1).min()),int(gk.sum(1).median()))
+print("prevalence of kept genera (min):",round((gk>0).mean(0).min(),3))
+# also per treatment for separate networks
+for tr in ["Sivanto","syrup"]:
+    s=meta72.Treatment==tr
+    gk[s.values].to_csv(f"handoff/genus_counts_{tr}.csv")
+    print(tr,"n =",int(s.sum()))
+print("\ngenera:",list(keep))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 57 · r ]
+----------------------------------------------------------------------------------------------------
+
+WS="/home/bioinfo/.claude-science/orgs/32936b14-80c9-40b7-94d1-feac117b0ab4/workspaces/3767c572-4931-4470-8225-a19147f7cb49"
+.libPaths(c(file.path(WS,"Rlibs"),.libPaths()))
+suppressMessages({library(SpiecEasi); library(igraph)})
+setwd(WS)
+OUT="/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Analises_Julio/"
+
+run_net <- function(csv,label,nlam=30,reps=50){
+  X <- as.matrix(read.csv(csv,row.names=1,check.names=FALSE))
+  set.seed(42)
+  se <- spiec.easi(X, method="mb", lambda.min.ratio=1e-2, nlambda=nlam,
+                   pulsar.params=list(rep.num=reps, seed=42, ncores=4))
+  g <- adj2igraph(getRefit(se), vertex.attr=list(name=colnames(X)))
+  bw <- symBeta(getOptBeta(se), mode="maxabs")
+  el <- as.data.frame(as_edgelist(g), stringsAsFactors=FALSE)
+  if(nrow(el)>0){
+    idx <- cbind(match(el[,1],colnames(X)), match(el[,2],colnames(X)))
+    el$weight <- bw[idx]
+    el$sign <- ifelse(el$weight>0,"positive","negative")
+  }
+  names(el)[1:2] <- c("from","to")
+  list(label=label, n_taxa=ncol(X), n_samples=nrow(X), edges=el, graph=g,
+       stab=getStability(se), density=edge_density(g))
+}
+
+res_all <- run_net("handoff/genus_counts_72.csv","Todas as amostras")
+cat(sprintf("ALL: taxa=%d n=%d edges=%d density=%.3f stability=%.3f\n",
+    res_all$n_taxa,res_all$n_samples,nrow(res_all$edges),res_all$density,res_all$stab))
+print(res_all$edges)
+
+----------------------------------------------------------------------------------------------------
+[ Célula 58 · r ]
+----------------------------------------------------------------------------------------------------
+
+suppressMessages({library(SpiecEasi); library(igraph)})
+WS="/home/bioinfo/.claude-science/orgs/32936b14-80c9-40b7-94d1-feac117b0ab4/workspaces/3767c572-4931-4470-8225-a19147f7cb49"
+setwd(WS)
+cat("SpiecEasi",as.character(packageVersion("SpiecEasi")),"\n")
+
+run_net <- function(csv,label,reps=50){
+  X <- as.matrix(read.csv(csv,row.names=1,check.names=FALSE))
+  set.seed(42)
+  se <- spiec.easi(X, method="mb", lambda.min.ratio=1e-2, nlambda=30,
+                   pulsar.params=list(rep.num=reps, seed=42, ncores=4))
+  g <- adj2igraph(getRefit(se), vertex.attr=list(name=colnames(X)))
+  bw <- symBeta(getOptBeta(se), mode="maxabs")
+  el <- as.data.frame(as_edgelist(g), stringsAsFactors=FALSE)
+  if(nrow(el)>0){
+    el$weight <- bw[cbind(match(el[,1],colnames(X)), match(el[,2],colnames(X)))]
+    el$sign <- ifelse(el$weight>0,"positivo","negativo")
+  }
+  if(ncol(el)>=2) names(el)[1:2] <- c("from","to")
+  list(label=label,n_taxa=ncol(X),n_samples=nrow(X),edges=el,graph=g,
+       stab=getStability(se),density=edge_density(g))
+}
+res_all <- run_net("handoff/genus_counts_72.csv","Todas as amostras")
+cat(sprintf("ALL: taxa=%d n=%d edges=%d density=%.3f stability=%.3f\n",
+    res_all$n_taxa,res_all$n_samples,nrow(res_all$edges),res_all$density,res_all$stab))
+print(res_all$edges)
+
+----------------------------------------------------------------------------------------------------
+[ Célula 59 · r ]
+----------------------------------------------------------------------------------------------------
+
+run_net <- function(csv,label,reps=50){
+  X <- as.matrix(read.csv(csv,row.names=1,check.names=FALSE))
+  set.seed(42)
+  se <- spiec.easi(X, method="mb", lambda.min.ratio=1e-2, nlambda=30,
+                   pulsar.params=list(rep.num=reps, seed=42, ncores=1))
+  g <- adj2igraph(getRefit(se), vertex.attr=list(name=colnames(X)))
+  bw <- symBeta(getOptBeta(se), mode="maxabs")
+  el <- as.data.frame(as_edgelist(g), stringsAsFactors=FALSE)
+  if(nrow(el)>0){
+    el$weight <- bw[cbind(match(el[,1],colnames(X)), match(el[,2],colnames(X)))]
+    el$sign <- ifelse(el$weight>0,"positivo","negativo")
+    names(el)[1:2] <- c("from","to")
+  }
+  list(label=label,n_taxa=ncol(X),n_samples=nrow(X),edges=el,graph=g,
+       stab=getStability(se),density=edge_density(g))
+}
+res_all <- run_net("handoff/genus_counts_72.csv","Todas as amostras")
+cat(sprintf("ALL: taxa=%d n=%d edges=%d density=%.3f stability=%.3f\n",
+    res_all$n_taxa,res_all$n_samples,nrow(res_all$edges),res_all$density,res_all$stab))
+print(res_all$edges)
+
+----------------------------------------------------------------------------------------------------
+[ Célula 61 · r ]
+----------------------------------------------------------------------------------------------------
+
+X72 <- as.matrix(read.csv("handoff/genus_counts_72.csv",row.names=1,check.names=FALSE))
+meta <- read.csv("handoff/meta_72.csv",row.names=1)
+meta <- meta[rownames(X72),]
+colonies <- sort(unique(meta$Colony))
+siv <- c("Colony 1","Colony 10","Colony 4","Colony 6")
+
+nedges <- function(Xs){
+  se <- spiec.easi(Xs, method="mb", lambda.min.ratio=1e-2, nlambda=20,
+                   pulsar.params=list(rep.num=20, seed=42, ncores=1), verbose=FALSE)
+  sum(getRefit(se))/2
+}
+t0<-Sys.time(); e_obs_s <- nedges(X72[meta$Colony %in% siv,]); e_obs_y <- nedges(X72[!meta$Colony %in% siv,])
+cat("timing per pair:",round(as.numeric(Sys.time()-t0,units="secs"),1),"s\n")
+cat("observed edges: Sivanto",e_obs_s," xarope",e_obs_y," diff",e_obs_y-e_obs_s,"\n")
+
+combos <- combn(colonies,4,simplify=FALSE)
+set.seed(7); sel <- sample(seq_along(combos), 25)
+diffs <- numeric(0)
+for(i in sel){
+  a <- combos[[i]]; m <- meta$Colony %in% a
+  d <- tryCatch(nedges(X72[!m,]) - nedges(X72[m,]), error=function(e) NA)
+  diffs <- c(diffs,d)
+}
+diffs <- diffs[!is.na(diffs)]
+obs <- e_obs_y - e_obs_s
+p1 <- mean(diffs >= obs)
+cat(sprintf("\npermutation (n=%d colony assignments): observed diff=%d, null mean=%.2f sd=%.2f, one-sided p=%.3f\n",
+            length(diffs),obs,mean(diffs),sd(diffs),p1))
+cat("null distribution of (xarope - Sivanto) edge counts:\n"); print(table(diffs))
+write.csv(data.frame(diff_nulo=diffs), paste0("/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Analises_Julio/","Rede_permutacao_nula.csv"), row.names=FALSE)
+
+----------------------------------------------------------------------------------------------------
+[ Célula 74 · python ]
+----------------------------------------------------------------------------------------------------
+
+plt.close('all')
+ed=pd.read_csv(OUT+"Rede_arestas.csv")
+tp=pd.read_csv(OUT+"Rede_topologia.csv")
+nulld=pd.read_csv(OUT+"Rede_permutacao_nula.csv")
+taxa=list(pd.read_csv("handoff/genus_counts_72.csv",index_col=0,nrows=1).columns)
+# circular layout, shared across panels so nodes are comparable
+ang=np.linspace(0,2*np.pi,len(taxa),endpoint=False)+np.pi/2
+pos={t:(np.cos(a),np.sin(a)) for t,a in zip(taxa,ang)}
+abund={g:gen.loc[g].mean() if g in gen.index else 0 for g in taxa}
+
+fig=plt.figure(figsize=(7.4,3.4))
+gs=fig.add_gridspec(1,3,width_ratios=[1,1,0.95],wspace=0.30)
+def draw(ax,label,color,title):
+    sub=ed[ed.rede==label]
+    for _,r in sub.iterrows():
+        x1,y1=pos[r["from"]]; x2,y2=pos[r["to"]]
+        ax.plot([x1,x2],[y1,y2],color=color,lw=1.2+3*abs(r.weight),alpha=.85,zorder=1)
+    for t in taxa:
+        x,y=pos[t]
+        ax.scatter([x],[y],s=25+900*abund[t],color="#E8E8E8",edgecolor="#555555",lw=.6,zorder=2)
+        ha="left" if x>0.05 else ("right" if x<-0.05 else "center")
+        lbl=t.replace("f_","fam. ") if t.startswith("f_") else t
+        ax.text(x*1.20,y*1.20,lbl,fontsize=5.4,ha=ha,va="center",
+                style="italic" if not t.startswith("f_") else "normal")
+    ax.set_xlim(-2.0,2.0); ax.set_ylim(-1.55,1.55); ax.axis("off")
+    ax.set_title(title,fontsize=7.4)
+ax1=fig.add_subplot(gs[0,0]); draw(ax1,"Sivanto",COL["Sivanto"],"Sivanto: 1 associação\n(n=36 abelhas, 4 colônias)")
+ax2=fig.add_subplot(gs[0,1]); draw(ax2,"Xarope",COL["syrup"],"Xarope: 5 associações\n(n=36 abelhas, 4 colônias)")
+ax3=fig.add_subplot(gs[0,2])
+bins=np.arange(nulld.diff_nulo.min()-0.5,nulld.diff_nulo.max()+1.5)
+ax3.hist(nulld.diff_nulo,bins=bins,color="#C9D3DC",edgecolor="white",lw=.6)
+ax3.axvline(4,color=COL["Sivanto"],lw=1.6)
+ax3.text(4.15,ax3.get_ylim()[1]*0.88,"observado\np=0,08",color=COL["Sivanto"],fontsize=6,va="top")
+ax3.set_xlabel("Arestas (xarope − Sivanto)\nsob atribuições aleatórias")
+ax3.set_ylabel("Frequência"); ax3.set_title("Diferença de rede não é\nsign…[+538 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 77 · python ]
+----------------------------------------------------------------------------------------------------
+
+import shutil, glob
+for f in ["Fig1_homogeneizacao.png","Fig2_rede_coocorrencia.png"]:
+    shutil.copy(f,OUT+f)
+for f in glob.glob("out_julio/*.csv"): shutil.copy(f,OUT+os.path.basename(f))
+for f in ["handoff/genus_counts_72.csv","handoff/meta_72.csv"]:
+    shutil.copy(f,OUT+os.path.basename(f))
+# consolidated summary table
+summary=pd.DataFrame([
+ ["Composicao (weighted UniFrac)","Efeito do tratamento na composicao media","R2=0,137","p=0,057 (exato, 70 atribuicoes)","Nao significativo; o valor 0,022 do e-mail vinha de permutacao aleatoria"],
+ ["Composicao (Bray-Curtis)","Efeito do tratamento","R2=0,041","p=0,857 (exato)","Sem efeito"],
+ ["Homogeneizacao (weighted UniFrac)","Colonias tratadas mais parecidas entre si","razao 0,54","p=0,043 (exato, 1 cauda)","PRINCIPAL RESULTADO taxonomico"],
+ ["Homogeneizacao (unweighted UniFrac)","Idem, presenca/ausencia","razao 1,04","p=0,614","Nao e perda de taxons raros"],
+ ["Dispersao de Snodgrassella","DP entre colonias","razao 3,02","p=0,014 (minimo atingivel)","Principal genero responsavel"],
+ ["Funcional - composicao (MetaCyc)","Efeito do tratamento nas vias","R2=0,055","p=0,543 (exato)","Sem efeito no nivel medio"],
+ ["Funcional - homogeneizacao","Colonias tratadas mais parecidas","razao 0,52","p=0,014 (minimo atingivel)","RESULTADO MAIS FORTE; consistente nas 3 coletas"],
+ ["Vias individuais (n=270)","Diferenca de abundancia","0 vias","BH<0,10: nenhuma","Nenhuma via difere em nivel"],
+ ["Vias individuais (n=270)","Reducao de dispersao","82 vias","BH<0,10","Mesmo padrao no espaco funcional"],
+ ["Rede de co-ocorrencia","Arestas Sivanto vs xarope","1 vs 5","p=0,080 (permutacao)","Sugestivo, nao significativo; estabilidade StARS baixa"],
+ ["Mantel funcional vs taxonomico","Independencia dos sinais","rho=0,80","p=0,001","PICRUSt2 NAO e evidencia independente"],
+ ["Poder estatistico","Efeito minimo detectavel (80%)","~8x em Snodgrassella","R2~0,27","Desenho detecta so efeitos muito grandes"],
+],columns=["analise","pergunta","efei…[+125 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 84 · bash ]
+----------------------------------------------------------------------------------------------------
+
+cd "/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Stingless_bee_project_documents"
+F=R_SCRIPTS_25151Mot_N26059_Brazil_diversity_analysis.Rmd
+grep -nE '^#{1,4} ' $F | sed 's/^/  /'
+echo "=== stats calls ==="
+grep -nE 'adonis2|betadisper|permutest|lmer|anova\(|ancombc2|DESeq\(|pairwise|kruskal|wilcox|TukeyHSD' $F | head -40
+
+----------------------------------------------------------------------------------------------------
+[ Célula 159 · python ]
+----------------------------------------------------------------------------------------------------
+
+import pandas as pd, numpy as np, os
+OUT="/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Analises_Julio/"
+
+g72=pd.read_csv(OUT+"genus_counts_72.csv",index_col=0)
+m72=pd.read_csv(OUT+"meta_72.csv",index_col=0)
+first=pd.read_csv(OUT+"First_composicao_generos.csv",index_col=0)
+fmeta=pd.read_csv(OUT+"First_amostras_metadados.csv",index_col=0)
+print("g72",g72.shape,"| m72",m72.shape,"| first",first.shape,"| fmeta",fmeta.shape)
+print("\nm72 cols:",list(m72.columns)); print(m72.head(3).to_string())
+print("\ng72 generos:",list(g72.columns)[:20])
+print("\nfirst index:",list(first.index)); print("first cols:",list(first.columns)[:12])
+print("\nfmeta:"); print(fmeta.to_string())
+
+----------------------------------------------------------------------------------------------------
+[ Célula 184 · python ]
+----------------------------------------------------------------------------------------------------
+
+from itertools import combinations
+cols=list(bycol.index); S=[c for c in cols if trcol[c]=="Sivanto"]
+assign=[set(c) for c in combinations(cols,4)]
+def exact(v):
+    """v: Series por colonia; retorna obs (Siv-xar), p bilateral, p unilateral(Siv>xar)"""
+    obs=v[S].mean()-v[[c for c in cols if c not in S]].mean()
+    null=[v[list(a)].mean()-v[[c for c in cols if c not in a]].mean() for a in assign]
+    null=np.array(null)
+    return obs, (np.sum(np.abs(null)>=abs(obs)-1e-12))/len(null), (np.sum(null>=obs-1e-12))/len(null)
+
+print("=== efeito do tratamento por familia do core (enumeracao exata das 70 atribuicoes) ===")
+rows=[]
+for f_ in CF:
+    o,p2,p1=exact(bycol[f_]); rows.append([f_,round(o,2),round(p2,4),round(p1,4)])
+te=pd.DataFrame(rows,columns=["familia","dif_Siv_menos_xar_pp","p_bilateral","p_unilateral_Siv_maior"])
+print(te.to_string(index=False))
+
+# distancia ao centroide basal-FEI
+from scipy.spatial.distance import braycurtis
+cen=FF.loc[fei,allf].mean().values/100
+dist=pd.Series({c:braycurtis(FF.loc[p72.index[col==c],allf].mean().values/100,cen) for c in cols})
+o,p2,p1=exact(dist)
+print(f"\n=== distancia Bray-Curtis ao perfil basal-FEI (xarope, mesma localidade) ===")
+print(pd.DataFrame({"tratamento":trcol,"BC_ao_basal_FEI":dist.round(3)}).to_string())
+print(f"\nSivanto {dist[S].mean():.3f} vs xarope {dist[[c for c in cols if c not in S]].mean():.3f} | dif {o:+.3f} | p bilateral={p2:.4f} | p unilateral(Siv mais longe)={p1:.4f}")
+te.to_csv(OUT+"Tratamento_familias_exato.csv",index=False)
+
+----------------------------------------------------------------------------------------------------
+[ Célula 187 · python ]
+----------------------------------------------------------------------------------------------------
+
+hom=pd.DataFrame([
+ ["Entre abelhas da mesma caixa (família)","0,181","0,252","0,72","0,257","0,129","consistente, não significativo"],
+ ["Entre abelhas da mesma caixa (ASV, Bray-Curtis)","0,402","0,511","0,79","0,286","0,143","consistente, não significativo"],
+ ["Entre abelhas da mesma caixa (weighted UniFrac)","0,097","0,179","0,54","0,086","0,043","significativo em uma cauda"],
+ ["Entre abelhas da mesma caixa (unweighted UniFrac)","0,325","0,312","1,04","0,800","0,614","sem sinal"],
+ ["Dispersão de Neisseriaceae entre colônias","-","-","-","0,457","0,229","sem sinal"]],
+ columns=["Escala / métrica","Sivanto","Xarope","Razão","p bilateral","p unilateral","Interpretação"])
+hom.to_csv(OUT+"Homogeneizacao_sintese.csv",index=False)
+print(hom.to_string(index=False))
+
+ref=pd.DataFrame([
+ ["Entre abelhas da mesma caixa (média)","0,22","referência interna do experimento"],
+ ["Entre as 2 caixas da FEI (mesma localidade, xarope)","0,13","lote basal"],
+ ["Entre as 2 caixas sem suplementação (localidades distintas)","0,09","lote basal"],
+ ["Entre as 8 colônias do experimento","0,16","lote principal, médias por colônia"],
+ ["Entre as 4 caixas basais","0,44","lote basal, inclui contraste com/sem xarope"]],
+ columns=["Comparação","Bray-Curtis médio (família)","Origem"])
+ref.to_csv(OUT+"Escalas_de_variacao.csv",index=False)
+print("\n=== escalas de variação ===")
+print(ref.to_string(index=False))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 196 · python ]
+----------------------------------------------------------------------------------------------------
+
+for f_ in ["Resultados_Erick.csv","PERMANOVA_exato.csv","First_PERMANOVA.csv","First_interna_vs_campeira.csv","Rede_topologia.csv","Analise_poder_simulacao.csv","PICRUSt2_vias_testes.csv"]:
+    d=pd.read_csv(OUT+f_); print(f"=== {f_} ({d.shape[0]}x{d.shape[1]}) ==="); print(d.to_string(index=False)[:1400]); print()
+
+----------------------------------------------------------------------------------------------------
+[ Célula 212 · python ]
+----------------------------------------------------------------------------------------------------
+
+P(sup,"S2.4 Verificação da identidade de Snodgrassella:",sz=10,bold=True,space=3)
+code(sup,"""i <- which(tx[,"Genus"]=="Snodgrassella")
+cat("ASVs:", length(i), "| leituras:", sum(st[,i]), "\\n")
+print(tx[i[which.max(colSums(st[,i]))],])   # linhagem completa da ASV dominante""")
+P(sup,"A sequência da variante dominante foi então submetida a BLASTN contra a base nt do NCBI pela interface programática, retornando Snodgrassella alvi com 96% de identidade.",sz=10,space=10)
+P(sup,"S2.5 Agregação por família e integração dos conjuntos:",sz=10,bold=True,space=3)
+code(sup,"""# familia com recurso a ordem quando a familia nao resolve
+fam = tax["Family"].fillna("o_" + tax["Order"].fillna("nao_classificado"))
+fam = fam.replace({"Incertae_Sedis": "nao_classificado"})
+famtab = counts.groupby(fam, axis=1).sum()
+rel = famtab.div(famtab.sum(axis=1), axis=0) * 100""")
+P(sup,"O rótulo Incertae_Sedis foi tratado como não classificado por agrupar linhagens de famílias distintas, incluindo sequências de organela vegetal. A tabela de correspondência entre rótulos dos três conjuntos consta em Harmonizacao_taxonomica.csv.",sz=10,space=10)
+P(sup,"S2.6 Teste exato de efeito de tratamento:",sz=10,bold=True,space=3)
+code(sup,"""from itertools import combinations
+cols = list(bycol.index)                       # 8 colonias
+S = [c for c in cols if trat[c] == "Sivanto"]  # 4 tratadas
+assign = [set(c) for c in combinations(cols, 4)]   # 70 atribuicoes
+def exato(v):
+    obs = v[S].mean() - v[[c for c in cols if c not in S]].mean()
+    nulo = [v[list(a)].mean() - v[[c for c in cols if c not in a]].mean() for a in assign]
+    p = sum(abs(n) >= abs(obs) - 1e-12 for n in nulo) / len(assign)
+    return obs, p""")
+P(sup,"O denominador é 70 e não uma contagem de permutações amostradas; o menor valor de p bilateral possível é 2/70 = 0,029, atingido quando o contraste observado é o mais extremo do espaço.",sz=10,space=12)
+
+H(sup,"S3. Registro das solicitações de análise",1)
+P(sup,"Esta seção registra, em ord…[+3028 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 213 · python ]
+----------------------------------------------------------------------------------------------------
+
+H(sup,"S4. Tabelas suplementares",1)
+P(sup,"As tabelas abaixo acompanham este documento em formato .csv na pasta de entregas. Decimais em vírgula nas tabelas do corpo do artigo; os arquivos .csv preservam o ponto decimal para leitura programática.")
+desc={
+ "Basal_vs_laudo_original.csv":"Auditoria do laudo comercial contra o reprocessamento, por tubo",
+ "Basal_composicao_familias.csv":"Composição de famílias nos quatro tubos de caracterização inicial",
+ "Basal_composicao_generos.csv":"Composição de gêneros nos quatro tubos",
+ "Basal_dada2_track.csv":"Retenção de leituras por etapa do DADA2, caracterização inicial",
+ "Basal_FEI_vs_outras.csv":"Contraste entre caixas suplementadas e não suplementadas (descritivo)",
+ "Basal_vs_tratamentos.csv":"Perfil da caracterização inicial contra os grupos experimentais",
+ "Matriz_integrada_familias.csv":"Abundâncias relativas de família nas 90 amostras",
+ "Matriz_integrada_generos.csv":"Abundâncias relativas de gênero nas 90 amostras",
+ "Matriz_integrada_metadados.csv":"Metadados das 90 amostras integradas",
+ "Harmonizacao_taxonomica.csv":"Correspondência de rótulos taxonômicos entre os três conjuntos",
+ "Core_microbioma.csv":"Prevalência e abundância de todas as famílias, com marcação do core",
+ "Tratamento_familias_exato.csv":"Teste exato de efeito de tratamento por família do core",
+ "Dispersao_familias_core.csv":"Teste de dispersão entre colônias por família do core",
+ "Escalas_de_variacao.csv":"Dissimilaridade média por nível de organização",
+ "Homogeneizacao_intra_caixa.csv":"Dispersão entre abelhas da mesma caixa, por colônia",
+ "Homogeneizacao_sintese.csv":"Síntese das quatro métricas de homogeneização",
+ "PERMANOVA_exato.csv":"PERMANOVA com enumeração exata e permutação restrita",
+ "Analise_poder_simulacao.csv":"Poder estatístico simulado por magnitude de efeito",
+ "PICRUSt2_vias_testes.csv":"Testes de abundância e dispersão nas 270 vias preditas",
+ "Rede_topologia.csv":"Topologia das redes de coocorrência por grupo",
+ "R…[+1137 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 219 · bash ]
+----------------------------------------------------------------------------------------------------
+
+F="/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Stingless_bee_project_documents/R_SCRIPTS_25151Mot_N26059_Brazil_diversity_analysis.Rmd"
+echo "=== ancombc2 call ==="; grep -n -A22 "ancombc2(" "$F" | head -30
+echo; echo "=== lmer calls ==="; grep -n "lmer(" "$F" | head -8
+echo; echo "=== adonis2 ==="; grep -n "adonis2(" "$F" | head -8
+echo; echo "=== DESeq ==="; grep -n "DESeqDataSet\|DESeq(\|results(" "$F" | head -8
+echo; echo "=== rarefy/prune/filter ==="; grep -n "rarefy_even_depth\|prune_taxa\|filter_taxa\|tax_glom\|transform_sample" "$F" | head -12
+echo; echo "=== p.adjust ==="; grep -n "p.adjust\|p_adj_method\|padj" "$F" | head -8
+
+----------------------------------------------------------------------------------------------------
+[ Célula 221 · bash ]
+----------------------------------------------------------------------------------------------------
+
+O="/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Analises_Julio"
+echo "=== Teste_homogeneizacao.csv ==="; cat "$O/Teste_homogeneizacao.csv"
+echo; echo "=== Dispersao_por_genero.csv (head) ==="; head -5 "$O/Dispersao_por_genero.csv"
+echo; echo "=== PERMANOVA_exato.csv ==="; cat "$O/PERMANOVA_exato.csv"
+echo; echo "=== log transform ==="
+F="/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Stingless_bee_project_documents/R_SCRIPTS_25151Mot_N26059_Brazil_diversity_analysis.Rmd"
+grep -n "LogAbund" "$F" | head -3
+echo; echo "=== versoes R (netbee) ==="
+Rscript -e 'p<-c("dada2","phyloseq","vegan","lme4","lmerTest","ANCOMBC","DESeq2","SpiecEasi","igraph");for(x in p)cat(sprintf("%-10s %s\n",x,ifelse(requireNamespace(x,quietly=TRUE),as.character(packageVersion(x)),"-")))' 2>/dev/null
+
+----------------------------------------------------------------------------------------------------
+[ Célula 230 · bash ]
+----------------------------------------------------------------------------------------------------
+
+O="/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Analises_Julio"
+echo "=== Tratamento_familias_exato.csv ==="; cat "$O/Tratamento_familias_exato.csv"
+echo; echo "=== Dispersao_familias_core.csv ==="; head -4 "$O/Dispersao_familias_core.csv"
+echo; echo "=== Analise_poder_simulacao.csv ==="; cat "$O/Analise_poder_simulacao.csv"
+echo; echo "=== PICRUSt2_vias_testes.csv (cols) ==="; head -2 "$O/PICRUSt2_vias_testes.csv"
+
+----------------------------------------------------------------------------------------------------
+[ Célula 247 · python ]
+----------------------------------------------------------------------------------------------------
+
+anchor=ins_after(anchor,"Análises conduzidas pelo colaborador", bold=True, sz=11, space=3)
+anchor=ins_after(anchor,
+"Normalização. As contagens foram escalonadas por proporção à menor profundidade da biblioteca, com arredondamento e remoção dos táxons zerados após o escalonamento — função scale_reads sobre o objeto phyloseq, em lugar de rarefação por sorteio.")
+anchor=ins_after(anchor,
+"Diversidade alfa. Um modelo linear misto por índice, com riqueza observada, Shannon, Simpson e Chao1 como respostas: lmer(indice ~ Treatment * Collection + (1 | Colony)), com significância dos termos por anova sobre o ajuste (lme4 e lmerTest).")
+anchor=ins_after(anchor,
+"Diversidade beta. PERMANOVA por adonis2 com a fórmula distancia ~ Treatment * Collection, 999 permutações e strata = Colony no teste global, sobre matrizes de Bray-Curtis e de weighted e unweighted UniFrac; semente 123. Os testes por coleta foram ajustados separadamente dentro de cada subconjunto, com adonis2(d ~ Treatment, permutations = 999) e sem estratificação.")
+anchor=ins_after(anchor,
+"Abundância diferencial por gênero. Aglomeração a gênero por tax_glom(taxrank = \"Genus\", NArm = FALSE), conversão para abundância relativa e transformação log10(RelAbund + 0,001). Foram retidos os gêneros presentes em pelo menos cinco amostras, e ajustado um modelo por gênero: lmer(LogAbund ~ Treatment * Collection + (1 | Colony)), com anova de tipo 3 e correção de Benjamini-Hochberg aplicada por termo do modelo.")
+anchor=ins_after(anchor,
+"ANCOM-BC2. Chamada com tax_level = \"Genus\", fix_formula = \"Treatment + Collection\", rand_formula = \"(1 | Colony)\", prv_cut = 0,10, lib_cut = 0, s0_perc = 0,05, struc_zero = TRUE, neg_lb = FALSE, alpha = 0,05, pseudo_sens = TRUE, p_adj_method = \"BH\", com testes global e par a par habilitados.")
+anchor=ins_after(anchor,
+"DESeq2. As contagens foram somadas por colônia e coleta antes do ajuste, formando 24 pseudo-réplicas em lugar das 72 abelhas: DESeqDataSetFromMatrix com design = ~ Col…[+229 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 248 · python ]
+----------------------------------------------------------------------------------------------------
+
+anchor=ins_after(anchor,"Análises complementares", bold=True, sz=11, space=3)
+anchor=ins_after(anchor,
+"Enumeração exata do espaço de atribuições. Com oito colônias divididas em dois grupos de quatro, existem apenas 70 formas distintas de atribuir as colônias aos grupos. Esse espaço é pequeno o bastante para ser enumerado por completo, o que torna desnecessária a amostragem aleatória de permutações usada por padrão nos pacotes estatísticos. Todos os testes de tratamento nas análises complementares empregam enumeração exata das 70 atribuições, geradas por itertools.combinations, com o valor de p calculado como a proporção de atribuições cujo contraste iguala ou excede o observado. O teste dispensa semente aleatória e é reprodutível bit a bit.")
+anchor=ins_after(anchor,
+"O piso de significância depende da lateralidade do teste. Em teste unilateral, o menor valor atingível é 1/70 = 0,0143, correspondente ao caso em que a atribuição observada é a mais extrema do espaço em uma direção. Em teste bilateral, o piso é 2/70 = 0,0286, porque a atribuição espelhada tem contraste de mesma magnitude e sinal oposto. Os arquivos de resultados registram as duas caudas em colunas separadas, e cada valor citado no relatório indica qual delas está sendo reportada. Todo teste unilateral é sinalizado como exploratório, pela razão evidente de que a direção do efeito não foi predita antes de olhar os dados.")
+anchor=ins_after(anchor,
+"Teste de variabilidade entre colônias. A dispersão foi calculada como distância média entre as colônias de um mesmo grupo, no espaço de Bray-Curtis, weighted UniFrac e unweighted UniFrac, e comparada entre grupos pela razão entre as duas médias, com p por enumeração exata. O teste por gênero e por família aplicou o mesmo procedimento aos desvios-padrão entre colônias, com correção de Benjamini-Hochberg sobre o conjunto de táxons.")
+anchor=ins_after(anchor,
+"Predição funcional. picrust2_pipeline.py sobre a tabela de ASVs e as sequências representativas do lote…[+2113 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 257 · python ]
+----------------------------------------------------------------------------------------------------
+
+import pandas as pd
+res={f: pd.read_csv(OUT+f) for f in ["Teste_homogeneizacao.csv","PICRUSt2_vias_testes.csv","Analise_poder_simulacao.csv",
+                                    "Rede_topologia.csv","First_interna_vs_campeira.csv","First_PERMANOVA.csv","PERMANOVA_exato.csv"]}
+pic=res["PICRUSt2_vias_testes.csv"]
+print("PICRUSt2: vias =",len(pic),"| abund p<0.05 =",(pic.p_abundancia_2caudas<0.05).sum(),
+      "| disp 1cauda p<0.05 =",(pic.p_dispersao_1cauda<0.05).sum(),
+      "| disp BH<0.05 =",(pic.p_disp_BH<0.05).sum())
+pw=res["Analise_poder_simulacao.csv"]
+print("poder: fold=2 ->",float(pw[pw.fold_Snodgrassella==2.0].power.iloc[0]),
+      "| fold=8 ->",float(pw[pw.fold_Snodgrassella==8.0].power.iloc[0]))
+th=res["Teste_homogeneizacao.csv"]
+print("\nhomogeneizacao:"); print(th[["metrica","razao_Siv_xar","p_exato_1cauda","p_exato_2caudas"]].to_string(index=False))
+iv=res["First_interna_vs_campeira.csv"]
+print("\ninterna vs campeira: f_Lactobacillaceae",iv[iv.taxon=="f_Lactobacillaceae"][["interna_%","campeira_%","dif_pp","p_exato","BH"]].to_string(index=False))
+print("\ntaxons testados:",len(iv))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 270 · python ]
+----------------------------------------------------------------------------------------------------
+
+al=pd.read_csv(OUT+"Erick_alpha_lmer.csv") if os.path.exists(OUT+"Erick_alpha_lmer.csv") else None
+print(al.to_string(index=False) if al is not None else "sem arquivo")
+print("\nq maximo abundancia PICRUSt2:",pic.p_abund_BH.max(),"| min:",pic.p_abund_BH.min())
+print("vias p_disp<0.05:",(pic.p_dispersao_1cauda<0.05).sum())
+print("\nTratamento core:"); print(pd.read_csv(OUT+"Tratamento_familias_exato.csv").head(2).to_string(index=False))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 324 · bash ]
+----------------------------------------------------------------------------------------------------
+
+F="/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Stingless_bee_project_documents/R_SCRIPTS_25151Mot_N26059_Brazil_diversity_analysis.Rmd"
+echo "=== cabecalhos linha 350+ ==="; awk 'NR>350' "$F" | grep -n '^# [0-9A-Z]\|^### \|^## ' | head -70
+echo; echo "=== funcoes estatisticas chamadas ==="
+grep -oh 'adonis2\|betadisper\|permutest\|lmer(\|anova(\|emmeans\|ancombc2\|DESeq(\|phyloseq_to_deseq2\|estimate_richness\|ordinate(\|plot_ordination\|psmelt\|tax_glom\|rarefy_even_depth\|kruskal.test\|wilcox.test\|shapiro.test\|TukeyHSD' "$F" | sort | uniq -c | sort -rn
+
+----------------------------------------------------------------------------------------------------
+[ Célula 337 · python ]
+----------------------------------------------------------------------------------------------------
+
+ours=["Homogeneizacao_sintese.csv","Teste_homogeneizacao.csv","Core_microbioma.csv","Escalas_de_variacao.csv",
+      "Tratamento_familias_exato.csv","Rede_topologia.csv","First_interna_vs_campeira.csv","First_PERMANOVA.csv",
+      "Basal_vs_laudo_original.csv","Analise_poder_simulacao.csv","PERMANOVA_exato.csv","Dispersao_por_genero.csv"]
+D={}
+for fn in ours:
+    D[fn]=pd.read_csv(O+fn)
+    print(f"### {fn} {D[fn].shape} | cols: {list(D[fn].columns)}")
+
+----------------------------------------------------------------------------------------------------
+[ Célula 338 · python ]
+----------------------------------------------------------------------------------------------------
+
+print("=== Homogeneizacao_sintese ==="); print(D["Homogeneizacao_sintese.csv"].to_string(index=False))
+print("\n=== PERMANOVA_exato ==="); print(D["PERMANOVA_exato.csv"].to_string(index=False))
+print("\n=== Escalas_de_variacao ==="); print(D["Escalas_de_variacao.csv"].to_string(index=False))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 339 · python ]
+----------------------------------------------------------------------------------------------------
+
+print("=== Tratamento_familias_exato ==="); print(D["Tratamento_familias_exato.csv"].to_string(index=False))
+print("\n=== Rede_topologia ==="); print(D["Rede_topologia.csv"].to_string(index=False))
+print("\n=== First_PERMANOVA ==="); print(D["First_PERMANOVA.csv"].to_string(index=False))
+print("\n=== Basal_vs_laudo_original ==="); print(D["Basal_vs_laudo_original.csv"].to_string(index=False))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 352 · python ]
+----------------------------------------------------------------------------------------------------
+
+H(e,"1.3 Análises estatísticas",2)
+P(e,"Diversidade alfa. Os índices de riqueza observada, Chao1, Shannon e Simpson foram estimados por amostra. Cada índice foi modelado por regressão linear de efeitos mistos com tratamento, coleta e a interação entre ambos como efeitos fixos, e a colônia como efeito aleatório de intercepto — especificação que atribui às três abelhas de uma mesma caixa a dependência que de fato compartilham. Os modelos foram ajustados com lme4 e os graus de liberdade dos testes obtidos pela aproximação de Satterthwaite implementada em lmerTest.")
+P(e,"Diversidade beta. A dissimilaridade entre comunidades foi calculada por duas métricas complementares: Bray-Curtis, que compara abundâncias sem considerar parentesco entre táxons, e UniFrac ponderado, que pondera as diferenças de abundância pela distância filogenética na árvore. As matrizes resultantes foram ordenadas por escalonamento multidimensional não métrico (NMDS) para visualização e submetidas a PERMANOVA (função adonis2 do pacote vegan) com tratamento, coleta e a interação como termos, decompondo a variação por termo na ordem especificada.")
+P(e,"Duas estratégias foram adotadas para respeitar a estrutura do delineamento na PERMANOVA. Na primeira, as permutações foram restritas por colônia, de modo que a permutação embaralha os rótulos dentro de blocos e não entre eles. Na segunda, as três abelhas de cada combinação colônia × coleta foram agregadas por média das abundâncias relativas, reduzindo a matriz a 24 unidades — 8 colônias × 3 coletas — em que cada linha corresponde a uma unidade experimental legítima. Comparações post hoc dentro de cada coleta foram conduzidas sobre essa matriz agregada, contrastando quatro colônias de cada grupo, com correção de Benjamini-Hochberg para os três testes.")
+P(e,"Homogeneidade de dispersão multivariada. Como a PERMANOVA pode acusar diferença entre grupos tanto por deslocamento do centroide quanto por diferença de espalhamento em torno dele, cada teste foi ac…[+1884 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 367 · python ]
+----------------------------------------------------------------------------------------------------
+
+P(j,"A matriz integrada permite ainda situar a magnitude do efeito de tratamento contra outras escalas de variação — comparação que o experimento principal, isolado, não possibilita.")
+tbl(j,["Comparação","Bray-Curtis médio","Origem"],
+    [[r["Comparação"],r["Bray-Curtis médio (família)"],r["Origem"]] for _,r in D["Escalas_de_variacao.csv"].iterrows()],
+    widths=[6.6,3.2,5.7],sz=8)
+P(j,"Tabela 4. Escalas de variação composicional em nível de família.",sz=9,italic=True,space=12)
+P(j,"A leitura desta tabela é a que mais informa a interpretação do experimento. A variação entre abelhas da mesma caixa, 0,22, é maior que a variação entre as oito colônias do experimento, 0,16, e maior que a variação entre caixas de localidades distintas sem suplementação, 0,09. Em outras palavras, duas abelhas da mesma caixa diferem mais entre si, em média, do que duas colônias diferentes. Já o contraste entre as quatro caixas basais, 0,44, é o dobro da variação intracaixa — e esse contraste corresponde à presença ou ausência de suplementação com xarope, não a inseticida.")
+addfig(j,FG+"Fig6_integracao.png")
+rich(j,[("Figura 3. Core microbiano e integração dos três lotes.",False),(" (a) Prevalência contra abundância média de cada família nas 90 amostras, com o limiar de 80% de prevalência marcado; as oito famílias do core situam-se acima dele. (b) Prevalência por lote das famílias do core, evidenciando as duas que não se sustentam nos três lotes. (c) Escalas de variação composicional, ordenadas por magnitude, com a variação entre abelhas da mesma caixa destacada como referência interna. (d) Diferença entre grupos nas famílias do core no experimento principal, com o valor de p exato. Dados dos três lotes harmonizados em nível de gênero nesta análise.",False)],sz=9.5,space=14)
+print("2.3 fim |",len(j.paragraphs))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 368 · python ]
+----------------------------------------------------------------------------------------------------
+
+j.add_page_break()
+H(j,"2.4 Reanálise do experimento principal por testes exatos",2)
+P(j,"A PERMANOVA refeita sobre as médias por colônia, com o termo de tratamento avaliado por enumeração completa das 70 atribuições possíveis, não recupera efeito significativo em nenhuma das três métricas.")
+tbl(j,["Métrica","Termo","R²","F","p","Tipo de teste"],
+    [[r["metrica"],{"Treatment":"Tratamento","Collection":"Coleta","Interaction":"Interação"}[r["termo"]],
+      f'{r["R2"]:.4f}'.replace(".",","),f'{r["F"]:.3f}'.replace(".",","),f'{r["p"]:.4f}'.replace(".",","),
+      "exato (70 atribuições)" if "exact" in r["tipo_de_teste"] else "permutação restrita (999)"]
+     for _,r in D["PERMANOVA_exato.csv"].iterrows()],widths=[3.4,2.4,2.1,1.9,1.9,4.0],sz=8)
+P(j,"Tabela 5. PERMANOVA com testes exatos sobre as médias por colônia e coleta.",sz=9,italic=True,space=12)
+P(j,"O contraste com a análise em nível de abelha é direto. Em UniFrac ponderado, o efeito de tratamento passa de p = 0,023 para p = 0,057, mantendo praticamente o mesmo R² — 0,137 em ambos os casos. A magnitude estimada do efeito não mudou; o que mudou foi o número de unidades independentes contra o qual ela é avaliada. Em UniFrac não ponderado o resultado é o mesmo, p = 0,057, e em Bray-Curtis o tratamento não tem efeito algum (p = 0,857).")
+P(j,"Cabe notar que 0,057 corresponde a quatro das setenta atribuições possíveis produzindo separação igual ou superior à observada. É o segundo menor valor atingível acima do piso bilateral de 0,029, e portanto um resultado que o delineamento não tem resolução para distinguir de um efeito real de magnitude moderada.")
+P(j,"Os efeitos de coleta e interação, testados por permutação restrita, mantêm-se significativos em Bray-Curtis (p = 0,013 e p = 0,038) e em UniFrac não ponderado para coleta (p = 0,030), confirmando que a comunidade varia ao longo do tempo independentemente do tratamento.")
+P(j,"No nível de família, apenas Neisseriaceae apresenta diferença entre grupos: 8,75 ponto…[+823 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 444 · python ]
+----------------------------------------------------------------------------------------------------
+
+import pandas as pd
+pd.set_option("display.width",220,"display.max_columns",40)
+O="/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Analises_Julio/"
+print("=== Core_microbioma ==="); print(pd.read_csv(O+"Core_microbioma.csv").to_string(index=False))
+print("\n=== Escalas_de_variacao ==="); print(pd.read_csv(O+"Escalas_de_variacao.csv").to_string(index=False))
+print("\n=== Tratamento_familias_exato ==="); print(pd.read_csv(O+"Tratamento_familias_exato.csv").to_string(index=False))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 446 · python ]
+----------------------------------------------------------------------------------------------------
+
+print("=== First_PERMANOVA ===");print(pd.read_csv(O+"First_PERMANOVA.csv").to_string(index=False))
+print("\n=== First_interna_vs_campeira (top) ===")
+fi=pd.read_csv(O+"First_interna_vs_campeira.csv"); print(fi.head(6).to_string(index=False))
+print("\n=== Basal_composicao_familias ===");print(pd.read_csv(O+"Basal_composicao_familias.csv").round(2).to_string(index=False))
+print("\n=== PERMANOVA_exato ===");print(pd.read_csv(O+"PERMANOVA_exato.csv").to_string(index=False))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 473 · python ]
+----------------------------------------------------------------------------------------------------
+
+print(pd.read_csv(O+"Escalas_de_variacao.csv").to_string(index=False))
+for q in D2(O+"Doc2_Analises_Julio.docx").paragraphs:
+    if "funcional" in q.text and ("0,014" in q.text or "dispersão" in q.text):
+        print("\n[Doc2]",q.text[:520])
+print("\nTratamento_familias_exato:")
+print(pd.read_csv(O+"Tratamento_familias_exato.csv").to_string(index=False))

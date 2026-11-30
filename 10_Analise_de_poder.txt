@@ -1,0 +1,745 @@
+====================================================================================================
+Poder estatístico estimado por simulação
+====================================================================================================
+
+Tese: Efeitos do Sivanto na morfologia, caracteristicas bionomicas e na abundancia e
+composicao da microbiota intestinal de Tetragonisca angustula - Capitulo II
+Arquivo de reprodutibilidade: objetivo, parametros aplicados e codigo executado.
+
+====================================================================================================
+
+1. OBJETIVO
+
+Estimar, por simulação, a magnitude de alteração de abundância que o delineamento é capaz de detectar, dado o número
+de colônias efetivamente incluído, para dimensionar a interpretação dos resultados não significativos.
+
+====================================================================================================
+
+2. PROCEDIMENTO E PARAMETROS APLICADOS
+
+Simulação sobre o número de colônias do delineamento, variando a magnitude da alteração de abundância do táxon
+dominante, com o mesmo teste exato usado nas análises reais. O resultado é reportado como curva de poder.
+
+Arquivos de resultado produzidos:
+
+  - Analise_poder_simulacao.csv
+
+====================================================================================================
+
+3. CODIGO EXECUTADO
+
+Reproduzido tal como executado, na ordem das celulas. Nenhuma edicao posterior foi feita.
+
+----------------------------------------------------------------------------------------------------
+[ Célula 32 · python ]
+----------------------------------------------------------------------------------------------------
+
+rows2=[]
+for fold in [5.0,6.0,8.0,12.0]:
+    det=0; r2s=[]
+    for s in range(100):
+        a=set(rng.choice(colonies,4,replace=False))
+        mk=m24.Colony.isin(a).values
+        md=m24.assign(Treatment=["Sivanto" if c in a else "syrup" for c in m24.Colony])
+        p,r2=exact_p_bray(apply_effect(P,mk,fold,snod_asvs),md)
+        det+= p<=0.05; r2s.append(r2)
+    rows2.append([fold,float(np.mean(r2s)),det/100])
+    print(f"fold={fold:5.1f}  mean R2={np.mean(r2s):.4f}  power={det/100:.2f}")
+pw=pd.concat([pw,pd.DataFrame(rows2,columns=pw.columns)],ignore_index=True)
+pw.to_csv("out_julio/Analise_poder_simulacao.csv",index=False)
+
+----------------------------------------------------------------------------------------------------
+[ Célula 70 · python ]
+----------------------------------------------------------------------------------------------------
+
+import matplotlib as mpl, matplotlib.pyplot as plt
+apply_figure_style()
+plt.close('all')
+COL={"Sivanto":"#C1272D","syrup":"#3B6EA5"}
+LBL={"Sivanto":"Sivanto","syrup":"Xarope"}
+xs={"Collection1":0,"Collection2":1,"Collection3":2}
+pwcurve=pd.read_csv("out_julio/Analise_poder_simulacao.csv") if os.path.exists("out_julio/Analise_poder_simulacao.csv") else None
+
+fig=plt.figure(figsize=(7.4,6.8))
+gs=fig.add_gridspec(2,3,hspace=0.52,wspace=0.46)
+
+# --- a: within-group distance per collection, weighted UniFrac (the finding)
+axa=fig.add_subplot(gs[0,0])
+hw=hom[hom.metrica=="weighted UniFrac"].iloc[0]
+for tr,cols in [("Sivanto",["Siv_T1","Siv_T2","Siv_T3"]),("syrup",["xar_T1","xar_T2","xar_T3"])]:
+    y=[hw[c] for c in cols]
+    axa.plot(range(3),y,marker="o",ms=5,lw=1.8,color=COL[tr])
+    axa.text(2.08,y[-1],LBL[tr],color=COL[tr],fontsize=7,va="center")
+axa.set_xticks(range(3)); axa.set_xticklabels(["T1","T2","T3"])
+axa.set_xlim(-0.15,2.7); axa.set_ylabel("Distância média entre colônias")
+axa.set_xlabel("Coleta"); axa.set_title("Colônias tratadas convergem\n(weighted UniFrac, p=0,043)")
+axa.margins(y=0.18)
+
+# --- b: weighted vs unweighted contrast (mechanism)
+axb=fig.add_subplot(gs[0,1])
+mets=["weighted UniFrac","unweighted UniFrac"]
+w=0.34
+for i,mt in enumerate(mets):
+    h=hom[hom.metrica==mt].iloc[0]
+    for j,(tr,k) in enumerate([("Sivanto","dist_intra_Sivanto"),("syrup","dist_intra_xarope")]):
+        axb.bar(i+(j-0.5)*w,h[k],width=w,color=COL[tr],edgecolor="white",linewidth=.6)
+axb.set_xticks(range(2)); axb.set_xticklabels(["Ponderada\n(abundância)","Não ponderada\n(presença)"],fontsize=6)
+axb.set_ylabel("Distância média entre colônias")
+axb.set_title("Efeito só na métrica ponderada:\nconvergência, não perda de táxons")
+axb.text(0,0.20,"p=0,043",ha="center",fontsize=6); axb.text(1,0.375,"p=0,61",ha="center",fontsize=6)
+axb.margins(y=0.20)
+
+# --- c: per-genus SD ratio
+axc=fig.add_subplot(gs[0,2])
+tt=td.sort_values("razao_sd",ascending=True).tail(8)
+ypos=np.arange(len(tt…[+2540 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 141 · python ]
+----------------------------------------------------------------------------------------------------
+
+doc.add_heading("3. Interpretação dos resultados",1)
+
+doc.add_heading("3.1. O que os dados indicam",2)
+para(doc,"Reunindo os dois lotes, o conjunto de evidências sustenta três afirmações com graus distintos de confiança.")
+para(doc,"Primeira: não há evidência de que a exposição subletal ao Sivanto altere a diversidade da microbiota nem a abundância de qualquer táxon individualmente. Nenhum índice de diversidade responde, nenhum gênero difere pelos métodos que respeitam a estrutura de colônia, nenhuma via metabólica difere em nível. Esta é uma afirmação com a ressalva importante da análise de poder: o desenho detecta apenas efeitos de grande magnitude.")
+para(doc,"Segunda: há evidência consistente de um efeito sobre a composição ponderada por abundância, que se manifesta como redução da variabilidade entre colônias. As colônias tratadas convergem para um perfil comum enquanto as controle mantêm a heterogeneidade esperada entre colmeias distintas. Esta afirmação é sustentada por três observações independentes em sua forma, ainda que correlacionadas em sua origem: a assinatura métrica (weighted UniFrac responde, Bray-Curtis não), o teste direto de dispersão e a decomposição por gênero apontando Snodgrassella.")
+para(doc,"Terceira: a distinção entre abelhas internas e campeiras é um fator estruturante da microbiota, com magnitude comparável ou superior à do tratamento. Esta afirmação vem do lote preliminar e tem implicações metodológicas para o desenho de estudos futuros.")
+
+doc.add_heading("3.2. O que pode estar acontecendo na microbiota",2)
+para(doc,"A questão central é por que uma exposição a inseticida produziria homogeneização entre colônias sem alterar a composição média. Algumas hipóteses biológicas merecem consideração.")
+
+doc.add_heading("Hipótese do filtro seletivo",3)
+para(doc,"Colônias diferentes partem de estados microbianos distintos — variação normal, decorrente de histórico de forrageio, idade da rainha, posição no apiário e composição do pólen armazenad…[+7434 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 142 · python ]
+----------------------------------------------------------------------------------------------------
+
+doc.add_page_break()
+doc.add_heading("Tabelas",1)
+para(doc,"As figuras e as tabelas completas encontram-se no documento de material suplementar.",sz=10).runs[0].italic=True
+
+t1=pd.DataFrame({"Índice":["ASVs observados","Shannon","Simpson","Chao1"],
+ "Tratamento":["F=3,32; p=0,118","F=2,68; p=0,153","F=1,23; p=0,311","F=3,26; p=0,121"],
+ "Coleta":["F=1,06; p=0,352","F=2,00; p=0,144","F=1,20; p=0,308","F=1,03; p=0,362"],
+ "Interação":["F=0,01; p=0,986","F=2,28; p=0,112","F=3,05; p=0,055","F=0,01; p=0,990"]})
+table(doc,t1,"Tabela 1. Diversidade alfa — modelos mistos com efeito aleatório de colônia (72 abelhas).")
+
+t2=pd.DataFrame({"Táxon":["Lysobacteraceae","Segniliparus","Secundilactobacillus","Erwiniaceae"],
+ "log2FC":["+7,52","−5,61","−4,31","−5,90"],"Abundância média":["44","31","740","20"],
+ "p ajustado":["0,0085","0,0088","0,0441","0,0882"]})
+table(doc,t2,"Tabela 2. DESeq2 pseudobulk, contraste Sivanto contra xarope. Valores positivos indicam enriquecimento sob tratamento.")
+
+t3=pd.DataFrame({"Métrica / Gênero":["weighted UniFrac","unweighted UniFrac","Snodgrassella","Bombilactobacillus","Bifidobacterium"],
+ "Razão (tratado/controle)":["0,54","1,04","3,02","1,89","1,71"],
+ "p (exato)":["0,043","0,610","0,014","0,043","0,071"],
+ "Leitura":["colônias tratadas 2× mais parecidas","sem efeito","variabilidade 3× menor","variabilidade menor","tendência"]})
+table(doc,t3,"Tabela 3. Teste de homogeneização entre colônias, por enumeração exata das 70 atribuições.",fs=8.5)
+
+t4=pd.DataFrame({"Magnitude do efeito":["2×","4×","8×","16×"],"Poder (α=0,05)":["0,11","0,38","0,80","0,97"]})
+table(doc,t4,"Tabela 4. Análise de poder para detecção de alteração em Snodgrassella, com 4 colônias por grupo.")
+
+t5=loc.head(5).copy()
+t5=pd.DataFrame({"Táxon":["Lactobacillaceae","Bombella","Bombilactobacillus","Lactobacillus","Bifidobacteriaceae"],
+ "Internas (%)":["19,1","0,7","1,2","0,5","0,9"],"Campeiras (%)":["2,4","3,9","2,7","3,3","0,4"],
+ "p (exato)":["0,031","0,031","0,031","0,094","0…[+297 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 143 · python ]
+----------------------------------------------------------------------------------------------------
+
+from docx.enum.section import WD_ORIENT
+sup=newdoc()
+h=sup.add_heading("Material Suplementar",0)
+for r in h.runs: r.font.color.rgb=RGBColor(0,0,0); r.font.size=Pt(17)
+para(sup,"Efeitos da exposição ao Sivanto sobre a microbiota de abelhas sem ferrão",sz=11.5,center=True)
+p=para(sup,"Figuras e tabelas completas · Colaboração UEM × Texas A&M University · Agosto de 2026",sz=10,center=True)
+p.runs[0].italic=True
+sup.add_paragraph()
+
+def addfig(d,path,num,cap,w=16.0):
+    d.add_heading(f"Figura S{num}",2)
+    d.add_picture(path,width=Cm(w))
+    d.paragraphs[-1].alignment=WD_ALIGN_PARAGRAPH.CENTER
+    c=d.add_paragraph(f"Figura S{num}. {cap}")
+    c.runs[0].font.size=Pt(9)
+    d.add_paragraph()
+
+sup.add_heading("Figuras",1)
+addfig(sup,OUT+"Fig1_homogeneizacao.png",1,
+ "Homogeneização da microbiota entre colônias tratadas. (a) Distância média entre colônias ao longo das três coletas, sob weighted UniFrac. (b) Comparação entre métricas ponderada e não ponderada, demonstrando que o efeito depende da abundância e não da presença de táxons. (c) Razão de variabilidade por gênero; em azul, os gêneros com p ≤ 0,05. (d) Vias metabólicas preditas, mesmo padrão de dispersão reduzida. (e) Contraste entre número de vias diferentes em nível e em variabilidade. (f) Curva de poder estatístico com 4 colônias por grupo. Todos os valores de significância obtidos por enumeração exata das 70 atribuições possíveis; n = 8 colônias (4 por grupo), 72 abelhas.")
+addfig(sup,OUT+"Fig2_rede_coocorrencia.png",2,
+ "Redes de co-ocorrência ao nível de gênero, inferidas separadamente por braço de tratamento. A rede do grupo controle apresenta cinco conexões contra uma no grupo tratado; a diferença não alcança significância (p = 0,080) e a estabilidade de seleção foi baixa em ambas. Resultado exploratório. n = 36 amostras por braço, 13 gêneros.")
+addfig(sup,OUT+"Fig3_resultados_Erick.png",3,
+ "Resultados das análises conduzidas pelo Dr. Erick Motta. (a) Índices de diversidade alfa por tratamento e coleta. …[+950 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 196 · python ]
+----------------------------------------------------------------------------------------------------
+
+for f_ in ["Resultados_Erick.csv","PERMANOVA_exato.csv","First_PERMANOVA.csv","First_interna_vs_campeira.csv","Rede_topologia.csv","Analise_poder_simulacao.csv","PICRUSt2_vias_testes.csv"]:
+    d=pd.read_csv(OUT+f_); print(f"=== {f_} ({d.shape[0]}x{d.shape[1]}) ==="); print(d.to_string(index=False)[:1400]); print()
+
+----------------------------------------------------------------------------------------------------
+[ Célula 208 · python ]
+----------------------------------------------------------------------------------------------------
+
+H(doc,"4.3 O que isso sugere sobre o inseto",2)
+rich(doc,[("A microbiota de abelhas cumpre funções documentadas de digestão de parede celular de pólen, produção de ácidos orgânicos de cadeia curta, modulação da resposta imune e exclusão competitiva de patógenos. Lactobacilos e ",False),
+ ("Bombella",True),(" concentram as funções fermentativas e de acidificação; ",False),("Snodgrassella",True),
+ (" ocupa nicho aeróbio junto ao epitélio, com metabolismo oxidativo e papel de barreira física. Um deslocamento na proporção entre esses grupos, sem perda de linhagens e sem alteração de vias preditas, aponta para modificação de balanço funcional em vez de perda de função.",False)])
+rich(doc,[("Duas consequências plausíveis, ambas a testar diretamente, decorrem disso. A primeira é ",False),
+ ("nutricional",False),(": menor proporção de fermentadores pode reduzir a eficiência de aproveitamento do pólen, com efeito sobre desenvolvimento de larvas e longevidade de operárias. A segunda é ",False),
+ ("imunológica",False),(": a colonização por ",False),("Lactobacillus",True),(" e ",False),("Bombella",True),
+ (" contribui para resistência a patógenos, e uma comunidade deslocada nessa direção poderia apresentar suscetibilidade aumentada sem sinal clínico aparente em condições favoráveis. Nenhum dos dois efeitos foi medido neste trabalho, e as evidências aqui obtidas são de composição, não de fisiologia.",False)])
+for r in doc.paragraphs[-1].runs:
+    if r.text in ("nutricional","imunológica"): r.bold=True
+rich(doc,[("A relevância regulatória é o ponto de maior consequência prática. O flupiradifurona foi registrado como alternativa de menor risco a polinizadores, avaliação construída sobre mortalidade e comportamento em ",False),
+ ("A. mellifera",True),(". Um efeito sobre a composição do simbioma de um meliponíneo, em concentração de campo e por via oral crônica, não é capturado por esses protocolos. A recomendação que decorre dos dados é modesta mas específica: protocolos de avaliaç…[+3834 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 209 · python ]
+----------------------------------------------------------------------------------------------------
+
+import re as _re
+TAXA=["Tetragonisca angustula","Apis mellifera","Snodgrassella alvi","Snodgrassella","Neisseriaceae","Lactobacillaceae",
+      "Acetobacteraceae","Orbaceae","Bombella","Bombilactobacillus","Lactobacillus","Bifidobacterium","Bombus",
+      "Morganellaceae","Halomonadaceae","Bifidobacteriaceae","Moraxellaceae"]
+pat=_re.compile("("+"|".join(_re.escape(t) for t in sorted(TAXA,key=len,reverse=True))+")")
+def italicize(p_):
+    for r in list(p_.runs):
+        if r.italic or not pat.search(r.text): continue
+        parts=[x for x in pat.split(r.text) if x!=""]
+        if len(parts)<2: continue
+        r.text=parts[0]; r.italic=bool(pat.fullmatch(parts[0]))
+        prev=r
+        for x in parts[1:]:
+            nr=copy.deepcopy(r._element); prev._element.addnext(nr)
+            from docx.text.run import Run
+            run=Run(nr,p_); run.text=x; run.italic=bool(pat.fullmatch(x)); run.font.size=Pt(r.font.size.pt if r.font.size else 11)
+            prev=run
+import copy
+for p_ in doc.paragraphs:
+    if p_.style.name=="List Number": italicize(p_)
+
+H(doc,"6. Perspectivas",1)
+P(doc,"Três desdobramentos decorrem diretamente destes resultados. Primeiro, quantificação absoluta por qPCR do simbionte dominante e dos lactobacilos, que resolveria a ambiguidade composicional e determinaria qual dos dois táxons responde ao inseticida. Segundo, um delineamento com número maior de colônias — a simulação indica que 20 a 24 colônias seriam necessárias para detectar alterações de duas vezes — e com dissecção do trato digestivo em íleo e reto, o que permitiria localizar a alteração anatomicamente. Terceiro, ensaios de desafio com patógeno entérico em abelhas expostas, que testariam diretamente a consequência funcional sugerida pelo deslocamento de composição.")
+P(doc,"O isolamento e o sequenciamento de genoma completo das cepas de Snodgrassella da jataí seriam contribuição de valor independente, dada a divergência observada em relação às referências disponíveis.")
+for p_ in do…[+524 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 211 · python ]
+----------------------------------------------------------------------------------------------------
+
+sup=newdoc()
+P(sup,"Material Suplementar",sz=16,bold=True,center=True,space=4,just=False)
+P(sup,"Microbiota intestinal de Tetragonisca angustula exposta ao Sivanto",sz=11,italic=True,center=True,space=16,just=False)
+H(sup,"S1. Reprodutibilidade e ambiente computacional",1)
+P(sup,"Todo o processamento aqui documentado foi executado em Linux com R 4.3 e Python 3.13. Os pacotes principais: dada2 1.30, phyloseq, vegan, SpiecEasi, ANCOMBC, DESeq2, lme4 e lmerTest em R; pandas, numpy, scipy, matplotlib e biom-format em Python; cutadapt e PICRUSt2 como executáveis externos. A base de referência taxonômica é SILVA 138.2 (conjunto até gênero).")
+P(sup,"Nos testes de efeito de tratamento não há semente aleatória a registrar: a enumeração das 70 atribuições é exaustiva e determinística. Os demais componentes aleatórios usaram sementes fixas — 100 no DADA2, 3 nas permutações restritas de coleta (999 permutações), 11 na simulação de poder, 7 na permutação de rede. O SpiecEasi rodou com ncores = 1 para reprodutibilidade.")
+P(sup,"As análises de diversidade alfa, modelos mistos por gênero, ANCOM-BC2 e DESeq2 do experimento principal foram executadas a partir de scripts previamente estabelecidos no projeto e não são reproduzidas neste anexo.")
+
+H(sup,"S2. Comandos de processamento das sequências",1)
+def code(d,t,sz=8):
+    p=d.add_paragraph(); p.paragraph_format.space_after=Pt(3); p.paragraph_format.left_indent=Cm(0.4)
+    r=p.add_run(t); r.font.name="Consolas"; r.font.size=Pt(sz)
+    return p
+P(sup,"S2.1 Remoção de iniciadores (cutadapt), bibliotecas V3-V4 da caracterização inicial:",sz=10,bold=True,space=3)
+code(sup,"""for f in "$B"/*_R1_*.fastq.gz; do
+  s=$(basename "$f" | sed 's/_R1_.*//')
+  cutadapt -g CCTACGGGRSGCAGCAG -G GGACTACHVGGGTWTCTAAT \\
+    --discard-untrimmed -o basal_trimmed/${s}_R1.fastq.gz \\
+    -p basal_trimmed/${s}_R2.fastq.gz "$f" "${f/_R1_/_R2_}"
+done""")
+P(sup,"Para as bibliotecas V4 (ensaio preliminar), o iniciador direto é GTGYCAGCMGCCGCGGTA e o reverso G…[+1526 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 213 · python ]
+----------------------------------------------------------------------------------------------------
+
+H(sup,"S4. Tabelas suplementares",1)
+P(sup,"As tabelas abaixo acompanham este documento em formato .csv na pasta de entregas. Decimais em vírgula nas tabelas do corpo do artigo; os arquivos .csv preservam o ponto decimal para leitura programática.")
+desc={
+ "Basal_vs_laudo_original.csv":"Auditoria do laudo comercial contra o reprocessamento, por tubo",
+ "Basal_composicao_familias.csv":"Composição de famílias nos quatro tubos de caracterização inicial",
+ "Basal_composicao_generos.csv":"Composição de gêneros nos quatro tubos",
+ "Basal_dada2_track.csv":"Retenção de leituras por etapa do DADA2, caracterização inicial",
+ "Basal_FEI_vs_outras.csv":"Contraste entre caixas suplementadas e não suplementadas (descritivo)",
+ "Basal_vs_tratamentos.csv":"Perfil da caracterização inicial contra os grupos experimentais",
+ "Matriz_integrada_familias.csv":"Abundâncias relativas de família nas 90 amostras",
+ "Matriz_integrada_generos.csv":"Abundâncias relativas de gênero nas 90 amostras",
+ "Matriz_integrada_metadados.csv":"Metadados das 90 amostras integradas",
+ "Harmonizacao_taxonomica.csv":"Correspondência de rótulos taxonômicos entre os três conjuntos",
+ "Core_microbioma.csv":"Prevalência e abundância de todas as famílias, com marcação do core",
+ "Tratamento_familias_exato.csv":"Teste exato de efeito de tratamento por família do core",
+ "Dispersao_familias_core.csv":"Teste de dispersão entre colônias por família do core",
+ "Escalas_de_variacao.csv":"Dissimilaridade média por nível de organização",
+ "Homogeneizacao_intra_caixa.csv":"Dispersão entre abelhas da mesma caixa, por colônia",
+ "Homogeneizacao_sintese.csv":"Síntese das quatro métricas de homogeneização",
+ "PERMANOVA_exato.csv":"PERMANOVA com enumeração exata e permutação restrita",
+ "Analise_poder_simulacao.csv":"Poder estatístico simulado por magnitude de efeito",
+ "PICRUSt2_vias_testes.csv":"Testes de abundância e dispersão nas 270 vias preditas",
+ "Rede_topologia.csv":"Topologia das redes de coocorrência por grupo",
+ "R…[+1137 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 230 · bash ]
+----------------------------------------------------------------------------------------------------
+
+O="/home/bioinfo/Stingless_bees/UEM_Brazil_Collaboration/Analises_Julio"
+echo "=== Tratamento_familias_exato.csv ==="; cat "$O/Tratamento_familias_exato.csv"
+echo; echo "=== Dispersao_familias_core.csv ==="; head -4 "$O/Dispersao_familias_core.csv"
+echo; echo "=== Analise_poder_simulacao.csv ==="; cat "$O/Analise_poder_simulacao.csv"
+echo; echo "=== PICRUSt2_vias_testes.csv (cols) ==="; head -2 "$O/PICRUSt2_vias_testes.csv"
+
+----------------------------------------------------------------------------------------------------
+[ Célula 231 · python ]
+----------------------------------------------------------------------------------------------------
+
+import re
+for q in ['power simulation fold Snodgrassella','n_sim seed 11 poder','permutacao rede seed 7 densidade','rep.num pulsar homogeneizacao']:
+    r=host.archive.search(q,k=3)
+    if isinstance(r,dict): r=r.get('results',r.get('hits',[]))
+    print("###",q)
+    for h in (r or [])[:2]:
+        s=(h.get('snippet') or h.get('text') or str(h))
+        print("  ",s[:700].replace("\\n","\n")[:700])
+    print()
+
+----------------------------------------------------------------------------------------------------
+[ Célula 246 · python ]
+----------------------------------------------------------------------------------------------------
+
+from docx.text.paragraph import Paragraph
+ps=rd.paragraphs
+p22, p23 = ps[22], ps[23]
+
+def settext(p, text, bold=False, sz=11):
+    for r in list(p.runs): r._element.getparent().remove(r._element)
+    r=p.add_run(text); r.bold=bold; r.font.size=Pt(sz)
+    p.alignment=WD_ALIGN_PARAGRAPH.JUSTIFY
+    return p
+
+# --- paragrafo de abertura: origens, ambiente computacional ---
+settext(p22,
+"As análises seguem duas origens, mantidas separadas ao longo do relatório. As conduzidas pelo Dr. Erick Motta (Texas A&M) compreendem diversidade alfa por modelos mistos, diversidade beta por PERMANOVA e três abordagens de abundância diferencial (modelos mistos por gênero, ANCOM-BC2 e DESeq2 em formato pseudobulk). As análises complementares conduzidas na UEM compreendem predição funcional, inferência de rede de co-ocorrência, um teste dirigido sobre a variabilidade entre colônias, análise de poder estatístico e o processamento integral do lote preliminar. Todas as chamadas de função, com os respectivos argumentos, estão reproduzidas a seguir e no material suplementar.")
+
+anchor=p22
+anchor=ins_after(anchor,"Ambiente computacional", bold=True, sz=11, space=3)
+anchor=ins_after(anchor,
+"As análises em R usaram R 4.3.3 com dada2 1.30.0, phyloseq 1.46.0 e 1.50.0, vegan 2.7.1 e 2.7.5, lme4 1.1.37, lmerTest 3.1.3, ANCOMBC 2.4.0, DESeq2 1.42.0, SpiecEasi 1.1.2, igraph 2.1.4 e ape 5.8.1. As análises em Python usaram Python 3.11.15 com scipy 1.17.1, numpy 2.4.6 e pandas 2.3.3. A predição funcional usou PICRUSt2 2.6.3 e a remoção de iniciadores, cutadapt 5. A base de referência taxonômica é a SILVA 138.2, conjunto de treinamento até gênero. Os ambientes foram mantidos separados por análise, o que explica as duas versões de phyloseq e de vegan.")
+
+anchor=ins_after(anchor,"Processamento bioinformático dos lotes reprocessados", bold=True, sz=11, space=3)
+anchor=ins_after(anchor,
+"Lote preliminar (V4). Remoção de iniciadores com cutadapt em modo pareado (-g GTGYCAGCMGCCGCGGTA -G GGACTACHVGGGTWTCTAAT -…[+1124 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 250 · python ]
+----------------------------------------------------------------------------------------------------
+
+import re
+labels=["Normalização.","Diversidade alfa.","Diversidade beta.","Abundância diferencial por gênero.","ANCOM-BC2.","DESeq2.",
+        "Lote preliminar (V4).","Lote de caracterização inicial (V3-V4).","Enumeração exata do espaço de atribuições.",
+        "Teste de variabilidade entre colônias.","Predição funcional.","Rede de co-ocorrência.","Análise de poder.","Definição do core."]
+n=0
+for p in rd.paragraphs[22:43]:
+    for lab in labels:
+        if p.text.startswith(lab):
+            full=p.text
+            for r in list(p.runs): r._element.getparent().remove(r._element)
+            r1=p.add_run(lab); r1.bold=True; r1.font.size=Pt(11)
+            r2=p.add_run(full[len(lab):]); r2.font.size=Pt(11)
+            n+=1; break
+print("rotulos formatados:",n)
+
+# italico em Snodgrassella nos paragrafos novos
+TAX=["Snodgrassella"]
+it=0
+for p in rd.paragraphs[22:43]:
+    if not any(t in p.text for t in TAX): continue
+    parts=re.split("("+"|".join(TAX)+")", p.text)
+    bolds=[(r.text,r.bold) for r in p.runs]
+    lead=bolds[0][0] if bolds and bolds[0][1] else None
+    for r in list(p.runs): r._element.getparent().remove(r._element)
+    for seg in parts:
+        if not seg: continue
+        r=p.add_run(seg); r.font.size=Pt(11)
+        if seg in TAX: r.italic=True
+        elif lead and seg.startswith(lead): r.bold=True
+    it+=1
+print("paragrafos com italico:",it)
+
+# checagem de afirmacoes obsoletas em todo o relatorio
+alltxt=[(i,p.text) for i,p in enumerate(rd.paragraphs)]
+for i,t in alltxt:
+    if "1/70" in t or "0,0143" in t:
+        print(f"\n[{i}] {t[:400]}")
+
+----------------------------------------------------------------------------------------------------
+[ Célula 257 · python ]
+----------------------------------------------------------------------------------------------------
+
+import pandas as pd
+res={f: pd.read_csv(OUT+f) for f in ["Teste_homogeneizacao.csv","PICRUSt2_vias_testes.csv","Analise_poder_simulacao.csv",
+                                    "Rede_topologia.csv","First_interna_vs_campeira.csv","First_PERMANOVA.csv","PERMANOVA_exato.csv"]}
+pic=res["PICRUSt2_vias_testes.csv"]
+print("PICRUSt2: vias =",len(pic),"| abund p<0.05 =",(pic.p_abundancia_2caudas<0.05).sum(),
+      "| disp 1cauda p<0.05 =",(pic.p_dispersao_1cauda<0.05).sum(),
+      "| disp BH<0.05 =",(pic.p_disp_BH<0.05).sum())
+pw=res["Analise_poder_simulacao.csv"]
+print("poder: fold=2 ->",float(pw[pw.fold_Snodgrassella==2.0].power.iloc[0]),
+      "| fold=8 ->",float(pw[pw.fold_Snodgrassella==8.0].power.iloc[0]))
+th=res["Teste_homogeneizacao.csv"]
+print("\nhomogeneizacao:"); print(th[["metrica","razao_Siv_xar","p_exato_1cauda","p_exato_2caudas"]].to_string(index=False))
+iv=res["First_interna_vs_campeira.csv"]
+print("\ninterna vs campeira: f_Lactobacillaceae",iv[iv.taxon=="f_Lactobacillaceae"][["interna_%","campeira_%","dif_pp","p_exato","BH"]].to_string(index=False))
+print("\ntaxons testados:",len(iv))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 261 · python ]
+----------------------------------------------------------------------------------------------------
+
+checks=[]
+for i,p in enumerate(rd.paragraphs):
+    t=p.text
+    if re.search(r"\bp = 0,\d+|razão de \d,\d+|\d+ vias|\d+,\d+%|poder de \d+%", t) and i not in (37,39,60,61,62):
+        checks.append((i,t[:330]))
+for i,t in checks: print(f"[{i}] {t}\n")
+
+----------------------------------------------------------------------------------------------------
+[ Célula 266 · python ]
+----------------------------------------------------------------------------------------------------
+
+anchor=rd.paragraphs[43]  # Definicao do core
+np2=ins_after(anchor,
+"Sementes e reprodutibilidade. Os testes de tratamento por enumeração exata não têm componente aleatório e dispensam semente. Nos demais procedimentos as sementes foram fixadas: 100 no DADA2, 123 nos PERMANOVA do colaborador, 3 nas permutações restritas de coleta, 11 na simulação de poder, 42 no ajuste das redes e 7 na permutação de rede.")
+full=np2.text; lab="Sementes e reprodutibilidade."
+for r in list(np2.runs): r._element.getparent().remove(r._element)
+r1=np2.add_run(lab); r1.bold=True; r1.font.size=Pt(11)
+r2=np2.add_run(full[len(lab):]); r2.font.size=Pt(11)
+
+rd.save(OUT+"Relatorio_Microbiota_Abelhas.docx"); rd.save("Relatorio_Microbiota_Abelhas.docx")
+chk=Document(OUT+"Relatorio_Microbiota_Abelhas.docx")
+ps=chk.paragraphs
+i13=[i for i,p in enumerate(ps) if p.text.strip()=="1.3. Análises estatísticas"][0]
+nxt=[j for j in range(i13+1,len(ps)) if ps[j].style.name.startswith("Heading")][0]
+print(f"1.3 = paragrafos {i13+1}..{nxt-1} ({nxt-1-i13} paragrafos, {sum(len(ps[k].text) for k in range(i13+1,nxt))} chars)")
+print("total paragrafos:",len(ps),"| tabelas:",len(chk.tables),"| imagens:",len(chk.inline_shapes))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 269 · python ]
+----------------------------------------------------------------------------------------------------
+
+for i,q in enumerate(ad.paragraphs):
+    if re.search(r"\bp = 0,\d+|\bp unilateral = 0,\d+|\d+ vias|razão de \d,\d+|poder .{0,15}\d+%", q.text):
+        print(f"[{i}] {q.text[:300]}\n")
+
+----------------------------------------------------------------------------------------------------
+[ Célula 272 · python ]
+----------------------------------------------------------------------------------------------------
+
+sd=Document(OUT+"Material_Suplementar.docx")
+fixes=[
+ ("Todo o processamento aqui documentado foi executado em Linux com R 4.3 e Python 3.13.",
+  "Todo o processamento aqui documentado foi executado em Linux com R 4.3.3 e Python 3.11.15."),
+ ("Os pacotes principais: dada2 1.30, phyloseq, vegan, SpiecEasi, ANCOMBC, DESeq2, lme4 e lmerTest em R; pandas, numpy, scipy, matplotlib e biom-format em Python; cutadapt e PICRUSt2 como executáveis externos.",
+  "Os pacotes principais: dada2 1.30.0, phyloseq 1.46.0 e 1.50.0, vegan 2.7.1 e 2.7.5, SpiecEasi 1.1.2, igraph 2.1.4, ANCOMBC 2.4.0, DESeq2 1.42.0, lme4 1.1.37, lmerTest 3.1.3 e ape 5.8.1 em R; pandas 2.3.3, numpy 2.4.6 e scipy 1.17.1 em Python; cutadapt 5 e PICRUSt2 2.6.3 como executáveis externos."),
+ ("Os demais componentes aleatórios usaram sementes fixas — 100 no DADA2, 3 nas permutações restritas de coleta (999 permutações), 11 na simulação de poder, 7 na permutação de rede.",
+  "Os demais componentes aleatórios usaram sementes fixas — 100 no DADA2, 123 nos PERMANOVA do colaborador, 3 nas permutações restritas de coleta (999 permutações), 11 na simulação de poder, 42 no ajuste das redes e 7 na permutação de rede."),
+ ("O denominador é 70 e não uma contagem de permutações amostradas; o menor valor de p bilateral possível é 2/70 = 0,029, atingido quando o contraste observado é o mais extremo do espaço.",
+  "O denominador é 70 e não uma contagem de permutações amostradas. O piso de significância depende da lateralidade: 2/70 = 0,029 em teste bilateral e 1/70 = 0,014 em teste unilateral, porque a atribuição espelhada produz contraste de mesma magnitude e sinal oposto. Os arquivos de resultados registram as duas caudas em colunas separadas."),
+]
+n=0
+for old,new in fixes:
+    for p in sd.paragraphs:
+        if p.text.strip()==old.strip():
+            for r in list(p.runs): r._element.getparent().remove(r._element)
+            r=p.add_run(new); r.font.size=Pt(11); p.alignment=WD_ALIGN_PARAGRAPH.JUSTIFY
+            n+=1; br…[+45 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 274 · python ]
+----------------------------------------------------------------------------------------------------
+
+def rep(p, text):
+    for r in list(p.runs): r._element.getparent().remove(r._element)
+    r=p.add_run(text); r.font.size=Pt(11); p.alignment=WD_ALIGN_PARAGRAPH.JUSTIFY
+
+rep(sd.paragraphs[3],
+"Todo o processamento aqui documentado foi executado em Linux com R 4.3.3 e Python 3.11.15. Os pacotes principais: dada2 1.30.0, phyloseq 1.46.0 e 1.50.0, vegan 2.7.1 e 2.7.5, SpiecEasi 1.1.2, igraph 2.1.4, ANCOMBC 2.4.0, DESeq2 1.42.0, lme4 1.1.37, lmerTest 3.1.3 e ape 5.8.1 em R; pandas 2.3.3, numpy 2.4.6, scipy 1.17.1, matplotlib e biom-format em Python; cutadapt 5 e PICRUSt2 2.6.3 como executáveis externos. As duas versões de phyloseq e de vegan refletem ambientes mantidos separados por análise. A base de referência taxonômica é SILVA 138.2 (conjunto de treinamento até gênero).")
+rep(sd.paragraphs[4],
+"Nos testes de efeito de tratamento não há semente aleatória a registrar: a enumeração das 70 atribuições é exaustiva e determinística. Os demais componentes aleatórios usaram sementes fixas — 100 no DADA2, 123 nos PERMANOVA do colaborador, 3 nas permutações restritas de coleta (999 permutações), 11 na simulação de poder, 42 no ajuste das redes e 7 na permutação de rede. O SpiecEasi rodou com ncores = 1 para reprodutibilidade.")
+sd.save(OUT+"Material_Suplementar.docx"); sd.save("Material_Suplementar.docx")
+c=Document(OUT+"Material_Suplementar.docx")
+print("verificacao:")
+print(" 3.11.15:", "3.11.15" in c.paragraphs[3].text, "| 3.13 ausente:", "3.13" not in c.paragraphs[3].text)
+print(" sementes 42/123:", all(s in c.paragraphs[4].text for s in ["42","123"]))
+print(" piso bilateral+unilateral:", any("1/70 = 0,014" in p.text and "2/70 = 0,029" in p.text for p in c.paragraphs))
+print(" paragrafos:",len(c.paragraphs),"| tabelas:",len(c.tables))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 296 · python ]
+----------------------------------------------------------------------------------------------------
+
+for f in ["First_interna_vs_campeira.csv","First_PERMANOVA.csv","Teste_homogeneizacao.csv","Erick_alpha_lmer.csv","Analise_poder_simulacao.csv","Erick_DESeq2_treatment.csv"]:
+    if os.path.exists(OUT+f):
+        d=pd.read_csv(OUT+f)
+        print(f"=== {f} ({d.shape}) ==="); print(d.head(10).to_string(index=False)); print()
+
+----------------------------------------------------------------------------------------------------
+[ Célula 304 · python ]
+----------------------------------------------------------------------------------------------------
+
+cd=newdoc()
+P(cd,"Compêndio de Figuras",sz=16,bold=True,center=True,space=4,just=False)
+P(cd,"Microbiota intestinal de Tetragonisca angustula exposta ao Sivanto",sz=11,italic=True,center=True,space=2,just=False)
+P(cd,"Documento de apoio ao artigo, ao relatório e ao material suplementar",sz=9.5,italic=True,center=True,space=16,just=False)
+
+P(cd,"Este documento reúne as seis figuras que sustentam os três documentos de entrega, com legendas painel por painel. A numeração segue a ordem de aparição no artigo; o nome do arquivo de imagem correspondente está indicado no início de cada legenda, pois a ordem dos arquivos em disco não coincide com a numeração das figuras. As figuras 1 a 3 e 5 derivam dos lotes de sequenciamento processados nesta análise (caracterização inicial, ensaio preliminar e integração dos três lotes); as figuras 4 e 6, além dos painéis de predição funcional e poder estatístico da figura 5, derivam do conjunto de 72 amostras do experimento principal e das análises conduzidas pelo grupo colaborador, reprocessadas e reanalisadas aqui sobre a matriz harmonizada. Todas as imagens estão em 300 dpi e acompanham este documento em arquivo compactado.",sz=10,space=14)
+print("cabecalho pronto |",len(cd.paragraphs))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 311 · python ]
+----------------------------------------------------------------------------------------------------
+
+cd.add_page_break()
+H(cd,"Figura 5. Homogeneização, predição funcional e poder estatístico",1)
+addfig(cd,"Fig1_homogeneizacao.png")
+cap(cd,5,"Homogeneização, predição funcional e poder estatístico",[
+ ("a",[("Dispersão média entre as três abelhas de uma mesma caixa, em UniFrac ponderado, ao longo das três coletas. As colônias tratadas mantêm dispersão praticamente constante (0,092 a 0,108), enquanto as colônias-controle aumentam a dispersão de 0,117 em T1 para 0,226 em T3. O contraste global atinge p = 0,043 em teste unilateral por enumeração exata das atribuições de tratamento; trata-se de resultado exploratório, com lateralidade escolhida a priori pela hipótese de homogeneização.",False)]),
+ ("b",[("Dispersão intra-caixa nas duas variantes do UniFrac. A métrica ponderada, sensível a abundância, separa os grupos (0,097 nas tratadas contra 0,179 nas controle; p = 0,043 unilateral); a métrica não ponderada, sensível apenas a presença e ausência, não os separa (0,325 contra 0,312; p = 0,61). O padrão indica redistribuição de abundâncias entre táxons já presentes, e não perda de linhagens.",False)]),
+ ("c",[("Razão log₂ entre os desvios-padrão de abundância entre colônias, controle sobre tratadas, para os nove gêneros mais abundantes. Valores positivos indicam menor variação entre as colônias tratadas. Barras em azul marcam p ≤ 0,05 em enumeração exata; ",False),("Snodgrassella",True),(", ",False),("Secundilactobacillus",True),(" e a família Lactobacillaceae atingem esse limiar. A convergência concentra-se nos táxons dominantes.",False)]),
+ ("d",[("Distância funcional média entre colônias por coleta, sobre as vias metabólicas preditas por PICRUSt2. O padrão reproduz o observado na composição taxonômica: as colônias tratadas mantêm-se mais próximas entre si nas três coletas (p = 0,014).",False)]),
+ ("e",[("Valores de p para diferença de nível de abundância contra valores de p para redução de dispersão, via por via, nas vias metabólicas preditas. As linhas pontilhadas ma…[+869 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 313 · python ]
+----------------------------------------------------------------------------------------------------
+
+MAP=[(1,"Fig5_lote_basal.png","Fig01_caracterizacao_inicial_auditoria_laudo.png"),
+     (2,"Fig6_integracao.png","Fig02_core_microbiano_90_amostras.png"),
+     (3,"Fig4_lote_first.png","Fig03_ensaio_preliminar.png"),
+     (4,"Fig3_resultados_Erick.png","Fig04_experimento_principal_alfa_abundancia.png"),
+     (5,"Fig1_homogeneizacao.png","Fig05_homogeneizacao_funcional_poder.png"),
+     (6,"Fig2_rede_coocorrencia.png","Fig06_redes_coocorrencia.png")]
+titles={1:"Caracterização inicial e auditoria do laudo comercial",2:"Core microbiano e efeito do tratamento nas 90 amostras integradas",
+        3:"Ensaio preliminar: abelhas internas, campeiras e teste in vitro",4:"Experimento principal: diversidade alfa e abundância diferencial",
+        5:"Homogeneização, predição funcional e poder estatístico",6:"Redes de coocorrência entre gêneros"}
+lines=["Figuras do estudo de microbiota de Tetragonisca angustula exposta ao Sivanto","",
+       "Nome no arquivo | Nº da figura no artigo | Nome original em disco | Título",""]
+for n,orig,new in MAP:
+    lines.append(f"{new} | Figura {n} | {orig} | {titles[n]}")
+lines += ["","Todas as imagens em PNG, 300 dpi. As legendas completas painel por painel estao em Compendio_Figuras.docx.",
+          "Figuras 1 e 3: lotes sequenciados e processados nesta analise. Figura 2: integracao dos tres lotes.",
+          "Figuras 4, 5 e 6: experimento principal de 72 amostras do grupo colaborador, reprocessado e reanalisado aqui."]
+open("LEIA-ME_figuras.txt","w",encoding="utf-8").write("\n".join(lines))
+
+with zipfile.ZipFile("Figuras_PNG.zip","w",zipfile.ZIP_DEFLATED) as zf:
+    for n,orig,new in MAP: zf.write(OUT+orig, new)
+    zf.write("LEIA-ME_figuras.txt","LEIA-ME.txt")
+shutil.copy("Figuras_PNG.zip", OUT+"Figuras_PNG.zip")
+zz=zipfile.ZipFile("Figuras_PNG.zip")
+print("\n".join(f"{i.filename}  {i.file_size/1024:.0f} KB" for i in zz.infolist()))
+print("integridade:", zz.testzip() is None)
+
+----------------------------------------------------------------------------------------------------
+[ Célula 315 · python ]
+----------------------------------------------------------------------------------------------------
+
+ad=Document(OUT+"Artigo_Microbiota_Jatai.docx")
+def settext(p,text,sz=10):
+    for r in p.runs[1:]: r._element.getparent().remove(r._element)
+    if p.runs: p.runs[0].text=text; p.runs[0].font.size=Pt(sz)
+    else:
+        r=p.add_run(text); r.font.size=Pt(sz)
+
+n=0
+for p in ad.paragraphs:
+    if p.text.startswith("Figura 5."):
+        settext(p,"Figura 5. Homogeneização, predição funcional e poder estatístico. (a) Dispersão entre abelhas da mesma caixa em UniFrac ponderado, por coleta. (b) A mesma dispersão nas variantes ponderada e não ponderada do UniFrac. (c) Razão log₂ entre desvios-padrão de abundância entre colônias, controle sobre tratadas, para os nove gêneros dominantes; barras em azul indicam p ≤ 0,05 na enumeração exata. (d) Distância funcional entre colônias sobre vias preditas por PICRUSt2. (e) Diferença de nível contra redução de dispersão, via por via. (f) Curva de poder por simulação para mudanças em Snodgrassella com quatro colônias por grupo. A direção é consistente com redução de variação nas colônias tratadas, sem significância robusta.")
+        n+=1
+    elif p.text.startswith("Figura 6."):
+        settext(p,"Figura 6. Redes de coocorrência entre gêneros nas colônias tratadas e controle. (a, b) Redes das colônias tratadas e controle, com nós e escala idênticos; o diâmetro do nó é proporcional à abundância média e a espessura da aresta à força da associação. Todas as arestas detectadas são positivas em ambos os grupos, e por isso compartilham a mesma cor. (c) Distribuição nula da diferença no número de arestas, por enumeração das 25 atribuições de tratamento às colônias com rede estimável; a diferença observada de quatro arestas cai dentro da distribuição nula (p = 0,23).")
+        n+=1
+assert n==2, n
+# italico em Snodgrassella nas legendas
+for p in ad.paragraphs:
+    if p.text.startswith(("Figura 5.","Figura 6.")) and "Snodgrassella" in p.text:
+        t=p.runs[0].text; sz=p.runs[0].font.size
+        for r in list(p.runs): r._element.getparent()…[+394 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 337 · python ]
+----------------------------------------------------------------------------------------------------
+
+ours=["Homogeneizacao_sintese.csv","Teste_homogeneizacao.csv","Core_microbioma.csv","Escalas_de_variacao.csv",
+      "Tratamento_familias_exato.csv","Rede_topologia.csv","First_interna_vs_campeira.csv","First_PERMANOVA.csv",
+      "Basal_vs_laudo_original.csv","Analise_poder_simulacao.csv","PERMANOVA_exato.csv","Dispersao_por_genero.csv"]
+D={}
+for fn in ours:
+    D[fn]=pd.read_csv(O+fn)
+    print(f"### {fn} {D[fn].shape} | cols: {list(D[fn].columns)}")
+
+----------------------------------------------------------------------------------------------------
+[ Célula 340 · python ]
+----------------------------------------------------------------------------------------------------
+
+cm=D["Core_microbioma.csv"].rename(columns={"Unnamed: 0":"familia"})
+core=cm[cm["core"]==True] if cm["core"].dtype==bool else cm[cm["core"].astype(str).str.lower().isin(["true","sim"])]
+print("=== core ===",core.shape); print(core[["familia","prev_geral","ab_media","prev_principal","prev_preliminar","prev_basal"]].to_string(index=False))
+print("\n=== poder ==="); print(D["Analise_poder_simulacao.csv"].to_string(index=False))
+print("\n=== dispersao por genero (p<=0.05) ==="); dg=D["Dispersao_por_genero.csv"]; print(dg[dg["p_exato_1cauda"]<=0.05].to_string(index=False))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 370 · python ]
+----------------------------------------------------------------------------------------------------
+
+addfig(j,FG+"Fig1_homogeneizacao.png")
+rich(j,[("Figura 4. Homogeneização, predição funcional e poder estatístico.",False),(" (a) Dispersão média entre as três abelhas de uma mesma caixa, em UniFrac ponderado, ao longo das três coletas: o grupo tratado permanece estável e o controle cresce. (b) Razão de dispersão entre grupos nas quatro métricas, com a linha de razão unitária marcada. (c) Desvio-padrão da abundância entre colônias, por gênero, nos dois grupos. (d) Distribuição dos valores de p da dispersão das 270 vias metabólicas preditas. (e) Correlação entre a distância funcional e a taxonômica, que sustenta a ressalva sobre a independência do sinal funcional. (f) Curva de poder estimada por simulação. Dados do experimento principal, com dispersão, predição funcional e simulação calculados nesta análise.",False)],sz=9.5,space=14)
+
+j.add_page_break()
+H(j,"2.6 Poder estatístico do delineamento",2)
+P(j,"A análise de poder quantifica o que o delineamento é capaz de detectar. Com oito colônias divididas em dois grupos de quatro, o poder para detectar uma duplicação da abundância de Snodgrassella é de 7%; para um efeito de fator 2,5, de 13%; para fator 4, de 25%. Somente a partir de um fator 6 o poder atinge 59%, e um fator 8 é necessário para chegar a 81%.")
+P(j,"A leitura desse resultado é que a ausência de efeito significativo no experimento não constitui evidência de ausência de efeito. Um efeito de magnitude biologicamente relevante — digamos, uma variação de 50% na abundância do simbionte dominante — passaria despercebido com probabilidade superior a 90%. O delineamento tem resolução apenas para efeitos muito grandes, da ordem de fatores de 6 a 8.")
+tbl(j,["Fator de variação em Snodgrassella","R² médio","Poder estimado"],
+    [[f'{r["fold_Snodgrassella"]:.1f}'.replace(".",","),f'{r["mean_R2"]:.3f}'.replace(".",","),f'{r["power"]:.2f}'.replace(".",",")]
+     for _,r in D["Analise_poder_simulacao.csv"].iterrows()],widths=[6.0,3.0,3.0],sz=8)
+P(j,"Tabela 8. Poder est…[+2161 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 371 · python ]
+----------------------------------------------------------------------------------------------------
+
+H(j,"2.8 Síntese",2)
+P(j,"Quatro resultados sustentam-se sobre o conjunto das análises. O primeiro é que o lote de caracterização de base havia sido processado de forma defeituosa pelo serviço externo, com perda de dois terços a 99% das leituras e omissão do simbionte dominante; o reprocessamento recupera o dado e torna o lote utilizável.")
+P(j,"O segundo é que, com o tratamento avaliado sobre as oito unidades experimentais reais, nenhuma métrica de diversidade beta atinge significância convencional. O valor de p = 0,057 em UniFrac ponderado corresponde a quatro das setenta atribuições possíveis, um resultado que o delineamento não distingue de efeito moderado real.")
+P(j,"O terceiro é que a diferença entre grupos mais consistente não é de composição, mas de variabilidade: as colônias tratadas apresentam menor dispersão interna em três das quatro métricas, com p unilateral de 0,043 em UniFrac ponderado, e a trajetória temporal mostra que o padrão decorre do aumento de dispersão no grupo controle, não de redução no tratado.")
+P(j,"O quarto, e o que mais condiciona os três anteriores, é que a variação entre abelhas da mesma caixa (0,22) excede a variação entre colônias (0,16) e o poder do delineamento só se torna adequado para efeitos de fator 6 ou superior. A ausência de significância é, nessas condições, um resultado sobre a resolução do experimento tanto quanto sobre a biologia.")
+print("secao 2 completa |",len(j.paragraphs))
+
+----------------------------------------------------------------------------------------------------
+[ Célula 376 · python ]
+----------------------------------------------------------------------------------------------------
+
+g=newdoc()
+P(g,"Efeito do Sivanto sobre a microbiota intestinal de Tetragonisca angustula: integração dos dados e discussão",sz=15,bold=True,center=True,space=4,just=False)
+P(g,"Síntese dos dois conjuntos de análises e interpretação conjunta",sz=11.5,italic=True,center=True,space=18,just=False)
+P(g,"Este documento integra os dois conjuntos de análises descritos separadamente nos documentos anteriores. O primeiro trata do experimento principal de 72 amostras, com diversidade alfa e beta, três métodos de abundância diferencial e composição taxonômica. O segundo trata da caracterização de base, do ensaio preliminar, da reanálise do experimento principal em nível de colônia e das análises de dispersão, rede, predição funcional e poder. O objetivo aqui não é repetir os resultados, mas confrontá-los: identificar onde convergem, onde divergem, e o que a divergência informa.",sz=10.5,space=18)
+
+H(g,"1. Convergência e divergência entre os dois conjuntos",1)
+H(g,"1.1 O que os dois conjuntos concordam",2)
+P(g,"Quatro conclusões são comuns aos dois conjuntos de análises, e nenhuma depende de escolha metodológica.")
+P(g,"A diversidade alfa não responde ao tratamento. Os quatro índices modelados com colônia como efeito aleatório resultam em valores de p entre 0,118 e 0,311 para o termo de tratamento. Não há indício de que a exposição reduza a riqueza ou altere a uniformidade da comunidade.")
+P(g,"A dissimilaridade de Bray-Curtis não separa os grupos em nenhuma escala. Em nível de abelha, os valores por coleta variam entre p = 0,063 e p = 0,373. Em nível de colônia, o tratamento resulta em p = 0,809 na análise agregada e p = 0,857 no teste exato. Se houvesse deslocamento composicional expressivo, essa métrica o detectaria.")
+P(g,"A abundância diferencial não converge entre métodos. Dos cinco métodos aplicados ao conjunto — modelos mistos por gênero, ANCOM-BC2, DESeq2 sobre pseudo-réplicas, testes exatos por família e testes exatos por gênero — apenas dois recuperam táxons, e não o…[+2092 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 378 · python ]
+----------------------------------------------------------------------------------------------------
+
+g.add_page_break()
+H(g,"2. Quadro integrado da evidência",1)
+H(g,"2.1 As três escalas de dados",2)
+P(g,"A integração dos três lotes em matriz única de 90 amostras produz uma referência que nenhum lote isolado oferece. O experimento principal informa sobre o efeito do tratamento; os outros dois informam sobre a magnitude das demais fontes de variação, e é essa comparação que dá significado ao primeiro.")
+P(g,"A variação entre abelhas da mesma caixa, em Bray-Curtis de família, é de 0,22. A variação entre as oito colônias do experimento é de 0,16. A variação entre caixas de localidades distintas, ambas sem suplementação, é de 0,09. E a variação entre as quatro caixas do lote de caracterização de base é de 0,44 — contraste que corresponde à presença ou ausência de suplementação com xarope.")
+P(g,"Dois ordenamentos nessa escala merecem atenção. O primeiro é que duas abelhas da mesma caixa diferem mais entre si, em média, do que duas colônias diferentes. A unidade de replicação do experimento — a colônia — é menos variável que os indivíduos que a compõem, o que significa que a heterogeneidade individual é a fonte dominante de ruído no sistema.")
+P(g,"O segundo é que o contraste com e sem suplementação de xarope, 0,44, é o dobro da variação intracaixa e quase o triplo da variação entre colônias experimentais. Como todas as colônias do experimento receberam xarope, esse contraste não interfere na comparação entre tratamentos — mas estabelece que a dieta suplementar tem efeito composicional muito maior que qualquer coisa atribuível ao inseticida. Ressalve-se que, no lote de caracterização de base, suplementação e localidade estão confundidas, de modo que a atribuição desse contraste ao xarope é provável mas não demonstrada.")
+
+H(g,"2.2 O que o delineamento pode detectar",2)
+P(g,"A análise de poder fornece o elemento que fecha o quadro. Com oito colônias em dois grupos de quatro, e preservada a variância observada nos dados reais, o poder para detectar uma duplicação da abund…[+966 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 379 · python ]
+----------------------------------------------------------------------------------------------------
+
+addfig(g,FG+"Fig6_integracao.png")
+rich(g,[("Figura 1. Integração dos três lotes: core microbiano e escalas de variação.",False),(" (a) Prevalência contra abundância média de cada família nas 90 amostras, com o limiar de 80% marcado. (b) Prevalência por lote das famílias do core, mostrando as duas que não se sustentam nos três lotes. (c) Escalas de variação composicional ordenadas por magnitude, com a variação entre abelhas da mesma caixa destacada como referência interna do experimento. (d) Diferença entre grupos nas famílias do core no experimento principal, com o valor de p exato. Dados dos três lotes — caracterização de base, ensaio preliminar e experimento principal — harmonizados em nível de gênero.",False)],sz=9.5,space=14)
+
+g.add_page_break()
+H(g,"2.3 Peso da evidência por achado",2)
+P(g,"Os achados do conjunto das análises admitem classificação por robustez, considerando a convergência entre métodos, o respeito à unidade experimental e a magnitude comparada às demais fontes de variação.")
+tbl(g,["Achado","Evidência","Estatuto"],
+    [["Laudo externo do lote de base processado incorretamente",
+      "Retenção de 0,3–3,9% contra 65–93% no reprocessamento; simbionte dominante omitido",
+      "estabelecido"],
+     ["Diversidade alfa não responde ao tratamento",
+      "Quatro índices, modelos mistos, p entre 0,118 e 0,311",
+      "estabelecido"],
+     ["Bray-Curtis não separa os grupos",
+      "Todas as escalas e ambos os conjuntos; p entre 0,063 e 0,857",
+      "estabelecido"],
+     ["Variação intracaixa excede variação entre colônias",
+      "0,22 contra 0,16 em Bray-Curtis de família, matriz integrada",
+      "estabelecido"],
+     ["Delineamento sem poder para efeitos moderados",
+      "Poder de 7% para fator 2; 81% requer fator 8",
+      "estabelecido"],
+     ["Comunidade muda ao longo do tempo",
+      "Coleta significativa em Bray-Curtis nos dois conjuntos; 15 gêneros com FDR < 0,05",
+      "estabelecido"],
+     ["Colônias tratadas menos variáveis intername…[+1344 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 382 · python ]
+----------------------------------------------------------------------------------------------------
+
+g.add_page_break()
+H(g,"3.5 Limitações",2)
+P(g,"Poder estatístico. A limitação dominante é o número de unidades experimentais. Oito colônias em dois grupos de quatro estabelecem um piso de significância de 0,014 em teste unilateral e conferem poder de 7% para detectar duplicação da abundância do simbionte dominante. Nenhuma escolha de método contorna essa restrição, que é do delineamento e não da análise.")
+P(g,"Heterogeneidade individual. A variação entre abelhas da mesma caixa (0,22 em Bray-Curtis de família) excede a variação entre colônias (0,16). Com três abelhas por caixa, a estimativa da composição de cada unidade experimental carrega erro considerável, e esse erro propaga-se a todos os testes de tratamento.")
+P(g,"Resolução taxonômica. A região V4 do 16S resolve gêneros de modo incompleto e não resolve espécies. Parcela substancial das ASVs permanece no nível de família, o que obrigou a manter rótulos de família e de gênero separados na harmonização. Efeitos que se manifestem em nível de cepa ou espécie são inacessíveis a esse tipo de dado.")
+P(g,"Heterogeneidade entre lotes. Os três lotes diferem em região amplificada — V3-V4 no lote de caracterização de base, V4 nos demais — o que limitou a integração ao nível de gênero e explica plausivelmente a inconsistência de duas famílias do core entre lotes. As comparações que atravessam lotes devem ser lidas como aproximações.")
+P(g,"Confundimento no lote de base. Suplementação e localidade não são separáveis nas quatro amostras do lote de caracterização de base, de modo que o contraste discutido na seção 3.4 admite duas explicações não distinguíveis.")
+P(g,"Natureza predita do resultado funcional. As vias metabólicas foram inferidas da composição taxonômica, não medidas. Como a inferência deriva integralmente da taxonomia, o resultado funcional não constitui evidência independente — verificação explicitada pela correlação entre as matrizes de distância funcional e taxonômica.")
+P(g,"Inferência de rede no limite am…[+704 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 383 · python ]
+----------------------------------------------------------------------------------------------------
+
+H(g,"3.6 Recomendações para trabalhos futuros",2)
+P(g,"Aumentar o número de colônias antes de aumentar o número de abelhas. A análise de poder é direta nesse ponto: a variação relevante para o teste de tratamento é a variação entre colônias, e apenas colônias adicionais aumentam o tamanho amostral efetivo. Uma referência útil é que dez colônias por grupo elevariam o número de atribuições possíveis de 70 para mais de 90 mil, eliminando o piso de significância como restrição.")
+P(g,"Tratar a dispersão como desfecho planejado. Se a hipótese de restrição da variabilidade for de interesse, ela deve ser declarada a priori, com número de abelhas por caixa suficiente para estimar a dispersão intracaixa com precisão — três indivíduos fornecem apenas três distâncias par a par por caixa e coleta.")
+P(g,"Incluir medida de exposição e desfecho fisiológico. A quantificação da dose ingerida por colônia e a medida de pelo menos um desfecho de resposta do hospedeiro permitiriam distinguir ausência de efeito sobre a microbiota de ausência de exposição efetiva.")
+P(g,"Considerar a região V3-V4 ou sequenciamento de genoma completo. A resolução limitada da V4 restringe as conclusões ao nível de gênero e família. Se o interesse recai sobre táxons específicos, particularmente o simbionte dominante, resolução mais fina seria necessária.")
+P(g,"Um estudo dirigido ao efeito da dieta suplementar. O contraste observado no lote de caracterização de base sugere que a suplementação com xarope tem efeito composicional de magnitude superior à do inseticida. Um delineamento com localidade controlada responderia a essa questão com o número de colônias que já se mostrou insuficiente para o efeito do inseticida.")
+
+H(g,"4. Conclusão",1)
+rich(g,[("A exposição de colônias de ",False),("Tetragonisca angustula",True),(" ao Sivanto em xarope, nas condições e na escala deste experimento, não produziu deslocamento detectável da composição da microbiota intestinal. Essa conclusão é sustentada pela convergência…[+1565 chars]
+
+----------------------------------------------------------------------------------------------------
+[ Célula 445 · python ]
+----------------------------------------------------------------------------------------------------
+
+for f in ["Homogeneizacao_sintese.csv","Teste_homogeneizacao.csv","Dispersao_por_genero.csv","Analise_poder_simulacao.csv","Rede_topologia.csv","Rede_permutacao_nula.csv"]:
+    try:
+        df=pd.read_csv(O+f)
+        print(f"=== {f} ({df.shape}) ===\n{df.to_string(index=False)[:1400]}\n")
+    except Exception as e: print(f,"ERRO",e)
+
+----------------------------------------------------------------------------------------------------
+[ Célula 516 · python ]
+----------------------------------------------------------------------------------------------------
+
+HH("Onde a não-independência fica em aberto")
+HP("Dois pontos do capítulo tratam o resultado funcional como reforço do taxonômico. O mais explícito está na frase "
+   "final do parágrafo que discute as limitações da predição: “Embora a convergência entre os resultados taxonômicos "
+   "e funcionais observados neste estudo sugira que a exposição ao Sivanto® esteve associada a mudanças na "
+   "organização da comunidade bacteriana…”. A palavra convergência, aplicada a duas análises em que uma é calculada a "
+   "partir da outra, afirma mais do que os dados permitem — convergência entre medidas independentes é evidência; "
+   "entre uma medida e sua própria transformação, não é.",space=8)
+HP("O segundo ponto é a frase de abertura do parágrafo funcional, “O perfil funcional predito apresentou um padrão "
+   "semelhante ao observado na composição taxonômica”, que também aparece quase idêntica nos resultados. A "
+   "formulação é factualmente correta, mas apresenta a semelhança como achado, quando ela é a expectativa do método. "
+   "Um leitor atento pergunta se poderia ter sido diferente — e a resposta é que dificilmente poderia.",space=8)
+
+HH("O dado que falta e que resolve o problema")
+HP("A correlação de Mantel entre a matriz de distância funcional e a matriz de distância taxonômica foi calculada "
+   "nas análises e não consta do capítulo. Os valores são informativos em si:",space=6)
+HP("Contra UniFrac ponderado: rho de Spearman = 0,80; p = 0,001 em 999 permutações.",space=3,ind=1.0)
+HP("Contra Bray-Curtis em nível taxonômico: rho = 0,49; p = 0,001.",space=3,ind=1.0)
+HP("Contra UniFrac não ponderado: rho = 0,10; p = 0,404.",space=8,ind=1.0)
+HP("O terceiro valor é o que transforma a ressalva em resultado. O perfil funcional predito acompanha de perto a "
+   "métrica taxonômica ponderada pela abundância e não acompanha a métrica de presença e ausência — o que é "
+   "coerente com o restante do capítulo, onde o efeito também aparece na UniFrac ponderada (p = 0,043) e de…[+738 chars]
